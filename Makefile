@@ -7,7 +7,7 @@ VENV    := .venv/bin
 AWS     := aws --profile $(PROFILE) --region $(REGION)
 
 .PHONY: help hooks test lint validate build deploy-dev eval logs teardown-dev \
-	splunk-up splunk-down splunk-setup forward teardown-prod upload-docs
+	splunk-up splunk-down splunk-setup forward teardown-prod upload-docs ui
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1
@@ -76,3 +76,8 @@ splunk-setup:
 # Polls CloudWatch every 30 s and forwards new decision logs to Splunk HEC (Ctrl+C to stop).
 forward:
 	$(VENV)/python scripts/splunk_forwarder.py --stage $(STAGE)
+
+# Local preview of the chat UI against dev (API key stays server-side). GROUP only changes the header.
+GROUP ?= aigw-finance
+ui:
+	$(VENV)/python scripts/ui_dev.py --as $(GROUP)

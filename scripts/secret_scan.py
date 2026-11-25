@@ -19,6 +19,9 @@ PATTERNS = {
     "api-key-value": re.compile(r"x-api-key[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9]{20,}", re.IGNORECASE),
 }
 
+# Public AWS documentation example values (PROJECT_SPEC.md 7.4): safe anywhere.
+DOC_EXAMPLES = {"AKIAIOSFODNN7EXAMPLE"}
+
 ALLOWED_PREFIXES = ("tests/",)
 ALLOWED_FILES = {"PROJECT_SPEC.md", "scripts/secret_scan.py"}
 
@@ -59,7 +62,7 @@ def main() -> int:
         if _allowed(path):
             continue
         for name, pattern in PATTERNS.items():
-            if pattern.search(line):
+            if any(m.group(0) not in DOC_EXAMPLES for m in pattern.finditer(line)):
                 hits.append(f"  {path}: {name}")
     if hits:
         print("secret scan FAILED (values not shown):", file=sys.stderr)
