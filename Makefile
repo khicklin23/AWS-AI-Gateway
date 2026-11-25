@@ -7,7 +7,7 @@ VENV    := .venv/bin
 AWS     := aws --profile $(PROFILE) --region $(REGION)
 
 .PHONY: help hooks test lint validate build deploy-dev eval logs teardown-dev \
-	splunk-up splunk-down splunk-setup forward
+	splunk-up splunk-down splunk-setup forward teardown-prod
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1
@@ -47,6 +47,14 @@ teardown-dev:
 	  --query "Stacks[0].Outputs[?OutputKey=='DocsBucketName'].OutputValue" --output text 2>/dev/null); \
 	if [ -n "$$BUCKET" ] && [ "$$BUCKET" != "None" ]; then $(AWS) s3 rm s3://$$BUCKET --recursive; fi
 	sam delete --stack-name aigw-dev --no-prompts --profile $(PROFILE) --region $(REGION)
+
+teardown-prod:
+	@echo "This DELETES the production stack aigw-prod and its docs bucket."
+	@read -p "Type 'delete aigw-prod' to continue: " ans && [ "$$ans" = "delete aigw-prod" ]
+	@BUCKET=$$($(AWS) cloudformation describe-stacks --stack-name aigw-prod \
+	  --query "Stacks[0].Outputs[?OutputKey=='DocsBucketName'].OutputValue" --output text 2>/dev/null); \
+	if [ -n "$$BUCKET" ] && [ "$$BUCKET" != "None" ]; then $(AWS) s3 rm s3://$$BUCKET --recursive; fi
+	sam delete --stack-name aigw-prod --no-prompts --profile $(PROFILE) --region $(REGION)
 
 # ---- Splunk (local, Docker) ----
 splunk-up:
