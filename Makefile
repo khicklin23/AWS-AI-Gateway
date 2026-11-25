@@ -7,7 +7,7 @@ VENV    := .venv/bin
 AWS     := aws --profile $(PROFILE) --region $(REGION)
 
 .PHONY: help hooks test lint validate build deploy-dev eval logs teardown-dev \
-	splunk-up splunk-down splunk-setup forward teardown-prod
+	splunk-up splunk-down splunk-setup forward teardown-prod upload-docs
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1
@@ -35,6 +35,13 @@ deploy-dev:
 	@echo "This creates BILLABLE resources in stack aigw-dev (interface endpoints bill hourly)."
 	@read -p "Type 'deploy' to continue: " ans && [ "$$ans" = "deploy" ]
 	sam deploy --config-env dev --profile $(PROFILE)
+
+# Sample docs + synthetic sensitive docs share the docs/ prefix the Lambda reads.
+upload-docs:
+	@BUCKET=$$($(AWS) cloudformation describe-stacks --stack-name $(STACK) \
+	  --query "Stacks[0].Outputs[?OutputKey=='DocsBucketName'].OutputValue" --output text); \
+	$(AWS) s3 sync docs/sample-company/ s3://$$BUCKET/docs/ --exclude ".gitkeep" && \
+	$(AWS) s3 sync tests/fixtures/sensitive-docs/ s3://$$BUCKET/docs/
 
 eval:
 	$(VENV)/python tests/eval/run_eval.py --stage $(STAGE)
