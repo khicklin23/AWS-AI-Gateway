@@ -34,6 +34,7 @@ FIELDS = (
     "output_tokens",
     "latency_ms",
     "sources",
+    "denied_hits",
 )
 
 

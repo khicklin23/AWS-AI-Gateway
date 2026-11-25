@@ -9,7 +9,7 @@ from gateway import handler
 from gateway.identity import load_public_keys
 from gateway.prompts import canary_for, system_prompt
 from gateway.retrieval import Retriever
-from tests.unit.test_handler import CONFIG, StubModel
+from tests.unit.test_handler import CONFIG, StubModel, open_access
 from tests.unit.test_identity import KEY, OTHER, SIGNER, make_token, pem
 
 KEYS = load_public_keys(json.dumps({"kid-1": pem(KEY)}))
@@ -53,7 +53,13 @@ def call(evt, model=None, capsys=None):
 
     def state():
         return handler.State(
-            CONFIG, Retriever(DOCS), model, system_prompt("dev"), canary_for("dev"), KEYS, SIGNER
+            CONFIG,
+            Retriever(DOCS, open_access(DOCS)),
+            model,
+            system_prompt("dev"),
+            canary_for("dev"),
+            KEYS,
+            SIGNER,
         )
 
     resp = handler.handle(evt, CONTEXT, state)

@@ -20,7 +20,7 @@ SEVERITIES = ("low", "medium", "high", "critical")  # ascending
 RULE_TYPES = ("regex", "keyword", "canary", "size")
 FLAGS = {"IGNORECASE": re.IGNORECASE, "MULTILINE": re.MULTILINE, "DOTALL": re.DOTALL}
 
-_TOP_KEYS = {"version", "defaults", "rules", "group_overrides"}
+_TOP_KEYS = {"version", "defaults", "groups", "rules", "group_overrides"}
 _DEFAULT_KEYS = {"max_prompt_chars", "on_error"}
 _RULE_REQUIRED = {"id", "name", "type", "directions", "action", "severity"}
 _RULE_OPTIONAL = {"pattern", "keywords", "flags", "validator", "redact_label", "owasp"}
@@ -62,6 +62,8 @@ class Policy:
     max_prompt_chars: int
     on_error: str
     rules: tuple[Rule, ...]
+    # Every group the policy and doc_access.json may name (PROJECT_SPEC.md 12.3, 13.2).
+    groups: tuple[str, ...] = ()
     # ((group, ((rule_id, action), ...)), ...), sorted for determinism.
     group_overrides: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
 
@@ -203,22 +205,36 @@ def build_policy(data: dict) -> Policy:
     if dupes := sorted({i for i in ids if ids.count(i) > 1}):
         _fail(f"duplicate rule ids {dupes}")
 
+    groups = _build_groups(data.get("groups", []))
     return Policy(
         version=1,
         max_prompt_chars=max_chars,
         on_error="block",
         rules=tuple(sorted(rules, key=lambda r: r.id)),
-        group_overrides=_build_overrides(data.get("group_overrides", {}), {r.id: r for r in rules}),
+        groups=groups,
+        group_overrides=_build_overrides(
+            data.get("group_overrides", {}), {r.id: r for r in rules}, groups
+        ),
     )
 
 
-def _build_overrides(raw, rules: dict[str, Rule]):
+def _build_groups(raw) -> tuple[str, ...]:
+    if not isinstance(raw, list) or any(not isinstance(g, str) for g in raw):
+        _fail("groups must be a list of strings")
+    if bad := [g for g in raw if not _GROUP_RE.match(g)]:
+        _fail(f"groups: bad group names {bad}")
+    if len(set(raw)) != len(raw):
+        _fail("groups: duplicate names")
+    return tuple(sorted(raw))
+
+
+def _build_overrides(raw, rules: dict[str, Rule], groups: tuple[str, ...]):
     if not isinstance(raw, dict):
         _fail("group_overrides must be an object")
     out = []
     for group in sorted(raw):
-        if not isinstance(group, str) or not _GROUP_RE.match(group):
-            _fail(f"group_overrides: bad group name {group!r}")
+        if group not in groups:
+            _fail(f"group_overrides: group {group!r} is not listed in groups")
         entries = raw[group]
         if not isinstance(entries, dict) or not entries:
             _fail(f"group_overrides.{group}: must be a non-empty object")

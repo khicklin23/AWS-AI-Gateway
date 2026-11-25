@@ -12,6 +12,7 @@ Any exception fails closed.
 
 import base64
 import json
+import logging
 import os
 import re
 import time
@@ -27,10 +28,11 @@ from gateway.dlp.engine import Verdict, inspect
 from gateway.dlp.normalize import normalize
 from gateway.dlp.policy import load_policy
 from gateway.prompts import canary_for, system_prompt, user_message
-from gateway.retrieval import Retriever, load_docs_from_s3, sources
+from gateway.retrieval import Retriever, load_doc_access, load_docs_from_s3, sources
 
 # Loaded at cold start: a bad policy file stops the function from starting (fail closed).
 POLICY = load_policy()
+DOC_ACCESS = load_doc_access(POLICY.groups)
 USER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 UI_FILE = Path(__file__).resolve().parent / "static" / "index.html"
 HTML_HEADERS = {
@@ -63,13 +65,17 @@ class BadRequest(Exception):
 
 def build_state(config: Config, s3_client, model: BedrockClient) -> State:
     docs = load_docs_from_s3(s3_client, config.docs_bucket, config.docs_prefix)
+    retriever = Retriever(docs, DOC_ACCESS)
+    if retriever.unlisted:
+        # Names only. These docs are retrievable by no one until added to doc_access.json.
+        logging.getLogger(__name__).warning("docs missing from doc_access: %s", retriever.unlisted)
     sp = system_prompt(config.stage)
     # The system prompt is constant, so its share of the egress scan is done once here.
     if inspect(sp, "egress", POLICY).action != "allow":
         raise RuntimeError("system prompt fails egress DLP")
     return State(
         config,
-        Retriever(docs),
+        retriever,
         model,
         sp,
         canary_for(config.stage),
@@ -209,8 +215,9 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, e
         return _blocked(log, 403, "inbound", inbound.reason_code)
 
     with _Timer(ms, "retrieval"):
-        snippets = state.retriever.search(inbound.text)
-    log["sources"] = sources(snippets)
+        snippets, denied_hits = state.retriever.retrieve(inbound.text, groups)
+    # A count only, never doc names, and never in the response (PROJECT_SPEC.md 13.2).
+    log.update(sources=sources(snippets), denied_hits=denied_hits)
 
     with _Timer(ms, "dlp"):
         egress = inspect(user_message(inbound.text, snippets), "egress", POLICY, groups=groups)

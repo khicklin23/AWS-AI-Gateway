@@ -12,6 +12,12 @@ from gateway.config import Config
 from gateway.prompts import canary_for, system_prompt
 from gateway.retrieval import Retriever
 
+
+def open_access(docs):
+    """Every doc visible to every caller (entitlements are tested in test_entitlements)."""
+    return {name: frozenset({"*"}) for name in docs}
+
+
 CONFIG = Config(
     stage="dev",
     model_id="qwen.qwen3-next-80b-a3b",
@@ -44,7 +50,9 @@ class StubModel:
 
 
 def state(model):
-    return handler.State(CONFIG, Retriever(DOCS), model, system_prompt("dev"), canary_for("dev"))
+    return handler.State(
+        CONFIG, Retriever(DOCS, open_access(DOCS)), model, system_prompt("dev"), canary_for("dev")
+    )
 
 
 def event(body, *, raw=False, b64=False):

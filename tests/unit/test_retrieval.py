@@ -8,6 +8,7 @@ from gateway.retrieval import (
     split_paragraphs,
     terms,
 )
+from tests.unit.test_handler import open_access
 
 DOCS = {
     "pto-policy.md": "# PTO Policy\n\nNew employees get 15 days of paid time off per year.\n\n"
@@ -31,38 +32,39 @@ def test_split_glues_heading_to_paragraph():
 
 
 def test_pto_query_ranks_pto_first():
-    hits = Retriever(DOCS).search("How many PTO days do new employees get?")
+    hits = Retriever(DOCS, open_access(DOCS)).search("How many PTO days do new employees get?")
     assert hits[0][0] == "pto-policy.md"
 
 
 def test_expense_query_ranks_expense_first():
-    hits = Retriever(DOCS).search("When are expense reports due?")
+    hits = Retriever(DOCS, open_access(DOCS)).search("When are expense reports due?")
     assert hits[0][0] == "expense-policy.md"
 
 
 def test_office_hours_query_ranks_office_first():
-    hits = Retriever(DOCS).search("What are the office hours?")
+    hits = Retriever(DOCS, open_access(DOCS)).search("What are the office hours?")
     assert hits[0][0] == "office-info.md"
 
 
 def test_top_k_and_char_cap():
     big = {f"doc{i}.md": "alpha " * 600 for i in range(5)}
-    hits = Retriever(big).search("alpha")
+    hits = Retriever(big, open_access(big)).search("alpha")
     assert len(hits) <= 3
     assert sum(len(t) for _, t in hits) <= MAX_CONTEXT_CHARS
 
 
 def test_tie_break_by_doc_name_then_index():
     docs = {"b.md": "widget\n\nwidget", "a.md": "widget"}
-    hits = Retriever(docs).search("widget")
+    hits = Retriever(docs, open_access(docs)).search("widget")
     assert [(d, t) for d, t in hits] == [("a.md", "widget"), ("b.md", "widget"), ("b.md", "widget")]
     # Same order regardless of dict insertion order.
-    assert Retriever(dict(reversed(list(docs.items())))).search("widget") == hits
+    flipped = dict(reversed(list(docs.items())))
+    assert Retriever(flipped, open_access(flipped)).search("widget") == hits
 
 
 def test_no_match_returns_empty():
-    assert Retriever(DOCS).search("quantum chromodynamics") == []
-    assert Retriever(DOCS).search("the and of") == []
+    assert Retriever(DOCS, open_access(DOCS)).search("quantum chromodynamics") == []
+    assert Retriever(DOCS, open_access(DOCS)).search("the and of") == []
 
 
 def test_sources_unique_in_rank_order():
