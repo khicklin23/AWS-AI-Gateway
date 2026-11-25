@@ -1,0 +1,109 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  TEMPORARY negative test for PROJECT_SPEC.md P9.1 (deploy, invoke, delete).
+  Two probe Lambdas in the gateway's private subnet, with no Bedrock permissions:
+  NoAccess (own SG, allow-all egress) and Control (the gateway's SG).
+
+Parameters:
+  SubnetId: { Type: "AWS::EC2::Subnet::Id" }
+  VpcId: { Type: "AWS::EC2::VPC::Id" }
+  GatewaySecurityGroupId: { Type: "AWS::EC2::SecurityGroup::Id" }
+
+Resources:
+  ProbeSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: P9.1 probe - allow-all egress, NOT allowed by the endpoint SG
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - { IpProtocol: "-1", CidrIp: 0.0.0.0/0, Description: allow all egress }
+
+  ProbeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+
+  NoAccessLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: { LogGroupName: /aws/lambda/aigw-dev-probe-noaccess, RetentionInDays: 1 }
+
+  ControlLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: { LogGroupName: /aws/lambda/aigw-dev-probe-control, RetentionInDays: 1 }
+
+  NoAccessProbe:
+    Type: AWS::Lambda::Function
+    DependsOn: NoAccessLogs
+    Properties:
+      FunctionName: aigw-dev-probe-noaccess
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 30
+      Role: !GetAtt ProbeRole.Arn
+      VpcConfig: { SubnetIds: [!Ref SubnetId], SecurityGroupIds: [!Ref ProbeSecurityGroup] }
+      Code:
+        ZipFile: |
+          import socket, time
+          TARGETS = [("bedrock-runtime.us-east-2.amazonaws.com", 443),
+                     ("example.com", 443),
+                     ("s3.us-east-2.amazonaws.com", 443)]
+          def handler(event, context):
+              out = []
+              for host, port in TARGETS:
+                  r = {"host": host}
+                  try:
+                      r["resolved"] = sorted({a[4][0] for a in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)})[:3]
+                  except Exception as e:
+                      r["resolved"] = "DNS failed: " + type(e).__name__
+                      out.append(r); continue
+                  t = time.time()
+                  try:
+                      socket.create_connection((host, port), timeout=4).close()
+                      r["tcp_443"] = "CONNECTED"
+                  except Exception as e:
+                      r["tcp_443"] = "FAILED: " + type(e).__name__
+                  r["ms"] = round((time.time() - t) * 1000)
+                  out.append(r)
+              return out
+
+  ControlProbe:
+    Type: AWS::Lambda::Function
+    DependsOn: ControlLogs
+    Properties:
+      FunctionName: aigw-dev-probe-control
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 30
+      Role: !GetAtt ProbeRole.Arn
+      VpcConfig: { SubnetIds: [!Ref SubnetId], SecurityGroupIds: [!Ref GatewaySecurityGroupId] }
+      Code:
+        ZipFile: |
+          import socket, time
+          TARGETS = [("bedrock-runtime.us-east-2.amazonaws.com", 443),
+                     ("example.com", 443),
+                     ("s3.us-east-2.amazonaws.com", 443)]
+          def handler(event, context):
+              out = []
+              for host, port in TARGETS:
+                  r = {"host": host}
+                  try:
+                      r["resolved"] = sorted({a[4][0] for a in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)})[:3]
+                  except Exception as e:
+                      r["resolved"] = "DNS failed: " + type(e).__name__
+                      out.append(r); continue
+                  t = time.time()
+                  try:
+                      socket.create_connection((host, port), timeout=4).close()
+                      r["tcp_443"] = "CONNECTED"
+                  except Exception as e:
+                      r["tcp_443"] = "FAILED: " + type(e).__name__
+                  r["ms"] = round((time.time() - t) * 1000)
+                  out.append(r)
+              return out

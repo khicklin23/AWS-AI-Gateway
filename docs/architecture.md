@@ -88,6 +88,7 @@ flowchart TB
 - **Small homoglyph table:** covers the common Cyrillic letters only (explicit by design).
 - **Usage-plan throttling is best-effort:** a burst of 20 produced 429s, but 10 requests over about 2 s were all accepted. Firmer options: stage throttling, reserved concurrency (after a quota increase) or AWS WAF rate rules.
 - **Public API endpoint in v1:** v2 (section 12 of the spec) moves to a private API behind Client VPN.
+- **S3 is network-reachable from the subnet:** the S3 gateway endpoint is a route-table entry, so any workload in the subnet can open TCP 443 to S3 (seen in P9.1). Access is still limited by the endpoint policy (docs bucket, read-only) and IAM. This is not a path to the model.
 - **Source IP is logged:** it is needed for detections but is personal data in some jurisdictions; log retention is 30 days.
 - **Splunk Free has no scheduled alerting:** detections are saved searches and dashboard panels.
 
@@ -95,7 +96,7 @@ flowchart TB
 
 | Proof | Status | Evidence |
 |---|---|---|
-| P9.1 network no-bypass | Pending | |
+| P9.1 network no-bypass | **Passed** 2026-11-25 | Temporary probe Lambdas in the private subnet (no Bedrock IAM). Probe with an allow-all SG: Bedrock endpoint `10.20.1.157:443` **timeout**, internet **no route**. Same probe with the gateway SG: Bedrock **connects**, internet **no route**. Stack `aigw-dev-bypass-test` deleted afterwards (`tests/negative/bypass-test.yaml`). |
 | P9.2 other model denied | Pending (needs Bedrock authorization to tell an IAM deny from the account block) | |
 | P9.3 fail closed | Observed: every model call returns 502 `UPSTREAM_001` with a `blocked` log while Bedrock is unauthorized. The formal invalid-`MODEL_ID` test is pending. | Decision logs |
 | P9.4 log hygiene | **Passed** 2026-11-25 | 0 hits for SSN, card, AWS key/secret, private key or prompt text across 149 log events |
