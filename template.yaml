@@ -1,0 +1,404 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Secure AI Gateway - inline deterministic DLP in front of Qwen3 on Amazon Bedrock.
+  Private VPC (no NAT, no IGW), S3 gateway + bedrock-runtime interface endpoints,
+  REST API with API key and usage plan. See PROJECT_SPEC.md.
+
+Parameters:
+  Stage:
+    Type: String
+    AllowedValues: [dev, prod]
+  ModelId:
+    Type: String
+    Default: qwen.qwen3-next-80b-a3b
+    Description: Bedrock model ID (verified ON_DEMAND in the region via list-foundation-models).
+  AzCount:
+    Type: Number
+    AllowedValues: [1, 2]
+    Default: 1
+    Description: Private subnets / endpoint AZs. 1 halves interface endpoint cost (dev).
+  S3PrefixListId:
+    Type: String
+    AllowedPattern: "^pl-[0-9a-f]+$"
+    Description: Managed prefix list for com.amazonaws.<region>.s3 (Lambda SG egress).
+  ReservedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: >-
+      Lambda reserved concurrency. 0 = not set. New accounts have a total limit of 10,
+      which must stay unreserved, so this only works after a quota increase.
+  EnforceSourceVpce:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: >-
+      Layer 4 (PROJECT_SPEC.md 2.3): only allow the role's Bedrock calls through the
+      bedrock-runtime endpoint (aws:SourceVpce condition).
+
+Conditions:
+  TwoAz: !Equals [!Ref AzCount, 2]
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+  SourceVpceEnforced: !Equals [!Ref EnforceSourceVpce, "true"]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    PropagateTags: true
+    Tags:
+      Project: secure-ai-gateway
+      Stage: !Ref Stage
+      Owner: kaden
+      ManagedBy: sam
+
+Resources:
+  # ---------------------------------------------------------------- Network
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true # required for interface endpoint private DNS
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-vpc" }
+
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-private-a" }
+
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Condition: TwoAz
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-private-b" }
+
+  # Only the implicit local route: no internet gateway, no NAT.
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-private-rt" }
+
+  PrivateSubnetARouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnetA
+      RouteTableId: !Ref PrivateRouteTable
+
+  PrivateSubnetBRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: TwoAz
+    Properties:
+      SubnetId: !Ref PrivateSubnetB
+      RouteTableId: !Ref PrivateRouteTable
+
+  LambdaSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub "aigw-${Stage}-lambda-sg"
+      GroupDescription: Gateway Lambda - egress 443 to the bedrock endpoint and S3 only
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - Description: HTTPS to S3 via the gateway endpoint
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          DestinationPrefixListId: !Ref S3PrefixListId
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-lambda-sg" }
+
+  EndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub "aigw-${Stage}-endpoint-sg"
+      GroupDescription: bedrock-runtime endpoint - inbound 443 from the gateway Lambda only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - Description: HTTPS from the gateway Lambda
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref LambdaSecurityGroup
+      SecurityGroupEgress:
+        # Replaces the default allow-all egress; the endpoint needs none (stateful SG).
+        - Description: No egress
+          IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-endpoint-sg" }
+
+  # Separate resource to avoid a circular reference between the two groups.
+  LambdaToEndpointEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref LambdaSecurityGroup
+      Description: HTTPS to the bedrock-runtime interface endpoint
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      DestinationSecurityGroupId: !Ref EndpointSecurityGroup
+
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Gateway
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      RouteTableIds: [!Ref PrivateRouteTable]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DocsBucketReadOnly
+            Effect: Allow
+            Principal: "*"
+            Action: [s3:GetObject, s3:ListBucket]
+            Resource:
+              - !GetAtt DocsBucket.Arn
+              - !Sub "${DocsBucket.Arn}/*"
+
+  BedrockRuntimeEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Interface
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.bedrock-runtime"
+      PrivateDnsEnabled: true
+      SubnetIds: !If
+        - TwoAz
+        - [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+        - [!Ref PrivateSubnetA]
+      SecurityGroupIds: [!Ref EndpointSecurityGroup]
+      # Layer 2: only the approved model, only the gateway role. Converse and
+      # ConverseStream are authorized by the InvokeModel* actions.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: GatewayRoleApprovedModelOnly
+            Effect: Allow
+            Principal: "*"
+            Action:
+              - bedrock:InvokeModel
+              - bedrock:InvokeModelWithResponseStream
+            Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelId}"
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigw-${Stage}-gateway"
+
+  # ---------------------------------------------------------------- Storage
+  DocsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete # docs are re-uploadable from the repo; teardown empties it first
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketName: !Sub "aigw-${Stage}-docs-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  DocsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DocsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyNonTLS
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt DocsBucket.Arn
+              - !Sub "${DocsBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ---------------------------------------------------------------- Logging
+  DecisionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aigw/${Stage}/decisions"
+      RetentionInDays: 30
+
+  ApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aigw/${Stage}/api-access"
+      RetentionInDays: 30
+
+  # API Gateway needs an account-level CloudWatch role before a stage can use access logs.
+  ApiGatewayCloudWatchRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: apigateway.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
+
+  ApiGatewayAccount:
+    Type: AWS::ApiGateway::Account
+    Properties:
+      CloudWatchRoleArn: !GetAtt ApiGatewayCloudWatchRole.Arn
+
+  # ---------------------------------------------------------------- Compute
+  GatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "aigw-${Stage}-gateway" # fixed name: referenced by the endpoint policy
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+      Policies:
+        - PolicyName: gateway-least-privilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Layer 3: only this role may invoke, and only the approved model.
+              - Sid: InvokeApprovedModel
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelId}"
+                Condition: !If
+                  - SourceVpceEnforced
+                  - StringEquals:
+                      aws:SourceVpce: !Ref BedrockRuntimeEndpoint
+                  - !Ref AWS::NoValue
+              - Sid: ListDocsPrefix
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DocsBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: ["docs/*", "docs/"]
+              - Sid: ReadDocs
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${DocsBucket.Arn}/docs/*"
+
+  GatewayFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aigw-${Stage}-gateway"
+      Description: Inline DLP gateway (inbound, egress, outbound) in front of Bedrock
+      CodeUri: src/
+      Handler: gateway.handler.lambda_handler
+      MemorySize: 512
+      Timeout: 25
+      Role: !GetAtt GatewayRole.Arn
+      ReservedConcurrentExecutions: !If
+        - HasReservedConcurrency
+        - !Ref ReservedConcurrency
+        - !Ref AWS::NoValue
+      VpcConfig:
+        SubnetIds: !If
+          - TwoAz
+          - [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+          - [!Ref PrivateSubnetA]
+        SecurityGroupIds: [!Ref LambdaSecurityGroup]
+      LoggingConfig:
+        LogGroup: !Ref DecisionLogGroup
+        LogFormat: Text
+      Environment:
+        Variables:
+          STAGE: !Ref Stage
+          MODEL_ID: !Ref ModelId
+          DOCS_BUCKET: !Ref DocsBucket
+          DOCS_PREFIX: docs/
+          LOG_LEVEL: INFO
+          MAX_TOKENS: "512"
+          TEMPERATURE: "0.2"
+      Events:
+        Chat:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GatewayApi
+            Path: /v1/chat
+            Method: post
+            Auth:
+              ApiKeyRequired: true
+    DependsOn: LambdaToEndpointEgress
+
+  # ---------------------------------------------------------------- API
+  GatewayApi:
+    Type: AWS::Serverless::Api
+    DependsOn: ApiGatewayAccount
+    Properties:
+      Name: !Sub "aigw-${Stage}-api"
+      StageName: !Ref Stage
+      OpenApiVersion: "3.0.1"
+      EndpointConfiguration:
+        Type: REGIONAL
+      Auth:
+        ApiKeyRequired: true
+        UsagePlan:
+          CreateUsagePlan: PER_API
+          UsagePlanName: !Sub "aigw-${Stage}-usage-plan"
+          Description: LLM10 controls - rate limit and daily quota per API key
+          Throttle:
+            RateLimit: 1
+            BurstLimit: 2
+          Quota:
+            Limit: 200
+            Period: DAY
+      AccessLogSetting:
+        DestinationArn: !GetAtt ApiAccessLogGroup.Arn
+        Format: >-
+          {"requestId":"$context.requestId","ip":"$context.identity.sourceIp",
+          "apiKeyId":"$context.identity.apiKeyId","method":"$context.httpMethod",
+          "path":"$context.resourcePath","status":"$context.status",
+          "latencyMs":"$context.responseLatency","error":"$context.error.message"}
+      Tags:
+        Project: secure-ai-gateway
+        Stage: !Ref Stage
+        Owner: kaden
+        ManagedBy: sam
+
+Outputs:
+  ApiUrl:
+    Description: POST endpoint for chat
+    Value: !Sub "https://${GatewayApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}/v1/chat"
+  ApiKeyId:
+    Description: API key ID (fetch the value with get-api-key --include-value; never commit it)
+    Value: !Ref GatewayApiApiKey
+  DocsBucketName:
+    Value: !Ref DocsBucket
+  DecisionLogGroup:
+    Value: !Ref DecisionLogGroup
+  BedrockEndpointId:
+    Value: !Ref BedrockRuntimeEndpoint
