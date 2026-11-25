@@ -1,0 +1,82 @@
+<dashboard version="1.1" theme="dark">
+  <label>Secure AI Gateway</label>
+  <description>Inline DLP decisions from /aigw/*/decisions (metadata only: no prompt or response text).</description>
+  <fieldset submitButton="false">
+    <input type="time" token="t">
+      <label>Time range</label>
+      <default><earliest>-24h@h</earliest><latest>now</latest></default>
+    </input>
+    <input type="dropdown" token="stage">
+      <label>Stage</label>
+      <choice value="*">All</choice>
+      <choice value="dev">dev</choice>
+      <choice value="prod">prod</choice>
+      <default>*</default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Requests over time by verdict</title>
+      <chart>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | timechart count by final_verdict]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Top blocked rules</title>
+      <chart>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ final_verdict=blocked | stats count by reason_code | sort - count]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="charting.chart">bar</option>
+        <option name="charting.legend.placement">none</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>D1: Prompt injection attempts</title>
+      <table>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ final_verdict=blocked reason_code=INJ_* | fillnull value="-" user api_key_id | stats count by user, api_key_id, reason_code | sort - count]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+      </table>
+    </panel>
+    <panel>
+      <title>D2: Sensitive data caught (by stage)</title>
+      <table>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | eval hits=mvappend(mvmap('inbound.rules{}', "inbound:" . 'inbound.rules{}'), mvmap('egress.rules{}', "egress:" . 'egress.rules{}'), mvmap('outbound.rules{}', "outbound:" . 'outbound.rules{}')) | mvexpand hits | rex field=hits "^(?<stage_hit>[^:]+):(?<rule>.+)$" | where NOT match(rule, "^(INJ|SIZE)_") | fillnull value="-" user | stats count by user, stage_hit, rule | sort - count]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>D3: Usage spike (&gt;10 requests / 5 min per API key)</title>
+      <table>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | bin _time span=5m | stats count by _time, api_key_id | where count > 10]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+      </table>
+    </panel>
+    <panel>
+      <title>Latency p50 / p95 (ms)</title>
+      <chart>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | timechart perc50(latency_ms.total) AS p50 perc95(latency_ms.total) AS p95]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="charting.chart">line</option>
+      </chart>
+    </panel>
+  </row>
+</dashboard>

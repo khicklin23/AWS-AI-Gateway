@@ -1,0 +1,27 @@
+# Secure AI Gateway detections (PROJECT_SPEC.md section 6.7).
+# scripts/splunk_setup.py saves each block below as a saved search named "AIGW <id> - <title>".
+# Splunk Free has no scheduled alerting, so these run as dashboard panels / saved searches.
+
+# D1: Prompt injection attempts
+index=aigw sourcetype=aigw:decision final_verdict=blocked reason_code=INJ_*
+| fillnull value="-" user api_key_id
+| stats count by user, api_key_id, reason_code
+| sort - count
+
+# D2: Sensitive data caught (any direction)
+# Unreached stages log action="skipped", so this expands the rule IDs per stage
+# instead of testing "action!=allow". Injection and size rules are excluded.
+index=aigw sourcetype=aigw:decision
+| eval hits=mvappend(mvmap('inbound.rules{}', "inbound:" . 'inbound.rules{}'), mvmap('egress.rules{}', "egress:" . 'egress.rules{}'), mvmap('outbound.rules{}', "outbound:" . 'outbound.rules{}'))
+| mvexpand hits
+| rex field=hits "^(?<stage_hit>[^:]+):(?<rule>.+)$"
+| where NOT match(rule, "^(INJ|SIZE)_")
+| fillnull value="-" user
+| stats count by user, stage_hit, rule
+| sort - count
+
+# D3: Usage spike (more than 10 requests in 5 minutes from one key)
+index=aigw sourcetype=aigw:decision
+| bin _time span=5m
+| stats count by _time, api_key_id
+| where count > 10

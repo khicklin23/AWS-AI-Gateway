@@ -1,0 +1,24 @@
+# Local Splunk for the Secure AI Gateway (PROJECT_SPEC.md section 6.7).
+# Start:  docker compose --env-file .env up -d     (from this folder)
+# Then:   python scripts/splunk_setup.py           (index, sourcetype, HEC, searches, dashboard)
+# Ports are bound to 127.0.0.1 only.
+services:
+  splunk:
+    image: splunk/splunk:latest
+    container_name: aigw-splunk
+    environment:
+      SPLUNK_START_ARGS: --accept-license
+      SPLUNK_GENERAL_TERMS: --accept-sgt-current-at-splunk-com
+      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:?set SPLUNK_PASSWORD in splunk/.env}
+    ports:
+      - "127.0.0.1:8000:8000" # web UI
+      - "127.0.0.1:8088:8088" # HTTP Event Collector
+      - "127.0.0.1:8089:8089" # management API (used by splunk_setup.py)
+    volumes:
+      - splunk-var:/opt/splunk/var
+      - splunk-etc:/opt/splunk/etc
+    restart: unless-stopped
+
+volumes:
+  splunk-var:
+  splunk-etc:
