@@ -17,11 +17,11 @@ import os
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from pathlib import Path
 
-from gateway import decision_log, identity
+from gateway import decision_log, directory, identity
 from gateway.bedrock_client import BedrockClient, UpstreamError, make_runtime_client
 from gateway.config import Config, from_env
 from gateway.dlp.engine import Verdict, inspect
@@ -58,13 +58,14 @@ class State:
     canary: str
     ava_keys: dict = field(default_factory=dict)
     ava_signer: str = ""
+    groups_dir: directory.GroupDirectory | None = None
 
 
 class BadRequest(Exception):
     pass
 
 
-def build_state(config: Config, s3_client, model: BedrockClient) -> State:
+def build_state(config: Config, s3_client, model: BedrockClient, groups_dir=None) -> State:
     docs = load_docs_from_s3(s3_client, config.docs_bucket, config.docs_prefix)
     retriever = Retriever(docs, DOC_ACCESS)
     if retriever.unlisted:
@@ -82,6 +83,7 @@ def build_state(config: Config, s3_client, model: BedrockClient) -> State:
         canary_for(config.stage),
         identity.load_public_keys(config.ava_public_keys),
         config.ava_signer,
+        groups_dir,
     )
 
 
@@ -97,7 +99,13 @@ def _get_state() -> State:
         model = BedrockClient(
             make_runtime_client(cfg.region), cfg.model_id, cfg.max_tokens, cfg.temperature
         )
-        _STATE = build_state(cfg, boto3.client("s3", region_name=cfg.region), model)
+        group_ids = directory.parse_group_ids(cfg.ava_group_ids)
+        groups_dir = None
+        if cfg.identity_store_id and group_ids:
+            groups_dir = directory.GroupDirectory(
+                directory.make_client(cfg.region), cfg.identity_store_id, group_ids
+            )
+        _STATE = build_state(cfg, boto3.client("s3", region_name=cfg.region), model, groups_dir)
     return _STATE
 
 
@@ -170,12 +178,22 @@ def _header(event: dict, name: str) -> str | None:
 
 
 def _verify_identity(event: dict, state: State) -> identity.Identity:
-    return identity.verify(
-        _header(event, identity.HEADER),
-        state.ava_keys,
-        expected_signer=state.ava_signer or None,
-        now=time.time(),
-    )
+    """Verify the signed header, then resolve groups from the directory if it has none."""
+    try:
+        ident = identity.verify(
+            _header(event, identity.HEADER),
+            state.ava_keys,
+            expected_signer=state.ava_signer or None,
+            now=time.time(),
+        )
+    except identity.IdentityError as exc:
+        if exc.unknown_kid:
+            # Key IDs are public. `make access-keys` reads this line to pin the new key.
+            logging.getLogger(__name__).warning("AVA unknown kid %s", exc.unknown_kid)
+        raise
+    if not ident.groups and state.groups_dir is not None:
+        ident = replace(ident, groups=state.groups_dir.groups_for(ident.user_id, now=time.time()))
+    return ident
 
 
 def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, entry: str):
@@ -185,6 +203,9 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, e
             ident = _verify_identity(event, get_state())
         except identity.IdentityError:
             return _blocked(log, 403, None, "IDENTITY_001")
+        except directory.DirectoryError:
+            # Groups can tighten policy, so guessing "no groups" would not be fail closed.
+            return _blocked(log, 502, None, "IDENTITY_002")
         log.update(identity=decision_log.identity_summary(ident), user=ident.user_name)
     groups = ident.groups if ident else ()
 
@@ -291,6 +312,10 @@ def _alb_page(event: dict, get_state: Callable[[], State], request_id: str) -> d
         if path == "/":
             return _response(403, "<h1>403: identity required</h1>", alb=True, headers=HTML_HEADERS)
         return _response(403, {"request_id": request_id, "error": "identity_required"}, alb=True)
+    except directory.DirectoryError:
+        return _response(
+            502, {"request_id": request_id, "error": "directory_unavailable"}, alb=True
+        )
     except Exception:  # noqa: BLE001 - fail closed
         return _response(500, {"request_id": request_id, "error": "internal"}, alb=True)
     if method == "GET" and path in ("/", "/index.html"):

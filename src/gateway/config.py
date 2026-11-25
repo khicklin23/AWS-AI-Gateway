@@ -21,6 +21,8 @@ class Config:
     temperature: float
     ava_public_keys: str = ""  # JSON {kid: PEM}, pinned at deploy time (12.4)
     ava_signer: str = ""  # expected Verified Access instance ARN
+    identity_store_id: str = ""  # Identity Center directory for group lookups (12.4)
+    ava_group_ids: str = ""  # JSON {group id: group name}
 
 
 def from_env(env: Mapping[str, str] = os.environ) -> Config:
@@ -52,4 +54,6 @@ def from_env(env: Mapping[str, str] = os.environ) -> Config:
         temperature=temperature,
         ava_public_keys=env.get("AVA_PUBLIC_KEYS", ""),
         ava_signer=env.get("AVA_SIGNER", ""),
+        identity_store_id=env.get("IDENTITY_STORE_ID", ""),
+        ava_group_ids=env.get("AVA_GROUP_IDS", ""),
     )

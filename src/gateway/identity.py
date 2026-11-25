@@ -7,6 +7,7 @@ map of key ID -> PEM). Anything unexpected raises IdentityError; callers fail cl
 
 import base64
 import json
+import re
 from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidSignature
@@ -18,8 +19,16 @@ HEADER = "x-amzn-ava-user-context"
 _P384_COORD = 48  # bytes per r / s in a JWS ES384 signature
 
 
+_KID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+
+
 class IdentityError(Exception):
     """The identity header is missing, malformed, unsigned, expired or untrusted."""
+
+    def __init__(self, message: str, *, unknown_kid: str | None = None):
+        super().__init__(message)
+        # Set only for a well-formed but unpinned key ID, so the key refresh can find it.
+        self.unknown_kid = unknown_kid
 
 
 @dataclass(frozen=True)
@@ -99,9 +108,11 @@ def verify(
     header = _json(parts[0])
     if header.get("alg") != "ES384":
         raise IdentityError("unexpected alg")
-    key = keys.get(header.get("kid"))
+    kid = header.get("kid")
+    key = keys.get(kid)
     if key is None:
-        raise IdentityError("unknown key ID (refresh pinned keys)")
+        safe = kid if isinstance(kid, str) and _KID_RE.match(kid) else None
+        raise IdentityError("unknown key ID (refresh pinned keys)", unknown_kid=safe)
     if expected_signer and header.get("signer") != expected_signer:
         raise IdentityError("token not signed by our Verified Access instance")
 
