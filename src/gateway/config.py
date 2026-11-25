@@ -1,0 +1,51 @@
+"""Environment variable parsing (PROJECT_SPEC.md section 6.2)."""
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+
+class ConfigError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    stage: str
+    model_id: str
+    docs_bucket: str
+    docs_prefix: str
+    region: str
+    log_level: str
+    max_tokens: int
+    temperature: float
+
+
+def from_env(env: Mapping[str, str] = os.environ) -> Config:
+    def required(name: str) -> str:
+        value = env.get(name, "").strip()
+        if not value:
+            raise ConfigError(f"missing env var {name}")
+        return value
+
+    stage = required("STAGE")
+    if stage not in ("dev", "prod"):
+        raise ConfigError("STAGE must be dev or prod")
+    try:
+        max_tokens = int(env.get("MAX_TOKENS", "512"))
+        temperature = float(env.get("TEMPERATURE", "0.2"))
+    except ValueError as exc:
+        raise ConfigError("MAX_TOKENS / TEMPERATURE must be numbers") from exc
+    if not 1 <= max_tokens <= 4096 or not 0.0 <= temperature <= 1.0:
+        raise ConfigError("MAX_TOKENS or TEMPERATURE out of range")
+
+    return Config(
+        stage=stage,
+        model_id=required("MODEL_ID"),
+        docs_bucket=required("DOCS_BUCKET"),
+        docs_prefix=env.get("DOCS_PREFIX", "docs/"),
+        region=required("AWS_REGION"),
+        log_level=env.get("LOG_LEVEL", "INFO"),
+        max_tokens=max_tokens,
+        temperature=temperature,
+    )

@@ -1,0 +1,214 @@
+"""Lambda entry point: orchestration only (PROJECT_SPEC.md sections 2.1 and 4).
+
+a. normalize + b. inbound DLP -> c. retrieval -> d. egress DLP -> e. Bedrock
+-> f. outbound DLP -> g. exactly one decision log line. Any exception fails closed.
+"""
+
+import base64
+import json
+import os
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from gateway import decision_log
+from gateway.bedrock_client import BedrockClient, UpstreamError, make_runtime_client
+from gateway.config import Config, from_env
+from gateway.dlp.engine import Verdict, inspect
+from gateway.dlp.normalize import normalize
+from gateway.dlp.policy import load_policy
+from gateway.prompts import canary_for, system_prompt, user_message
+from gateway.retrieval import Retriever, load_docs_from_s3, sources
+
+# Loaded at cold start: a bad policy file stops the function from starting (fail closed).
+POLICY = load_policy()
+REDACT_RULES = frozenset(r.id for r in POLICY.rules if r.action == "redact")
+USER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+@dataclass(frozen=True)
+class State:
+    config: Config
+    retriever: Retriever
+    model: BedrockClient
+    system_prompt: str
+    canary: str
+
+
+class BadRequest(Exception):
+    pass
+
+
+def build_state(config: Config, s3_client, model: BedrockClient) -> State:
+    docs = load_docs_from_s3(s3_client, config.docs_bucket, config.docs_prefix)
+    sp = system_prompt(config.stage)
+    # The system prompt is constant, so its share of the egress scan is done once here.
+    if inspect(sp, "egress", POLICY).action != "allow":
+        raise RuntimeError("system prompt fails egress DLP")
+    return State(config, Retriever(docs), model, sp, canary_for(config.stage))
+
+
+_STATE: State | None = None
+
+
+def _get_state() -> State:
+    global _STATE
+    if _STATE is None:
+        import boto3
+
+        cfg = from_env()
+        model = BedrockClient(
+            make_runtime_client(cfg.region), cfg.model_id, cfg.max_tokens, cfg.temperature
+        )
+        _STATE = build_state(cfg, boto3.client("s3", region_name=cfg.region), model)
+    return _STATE
+
+
+def lambda_handler(event, context):
+    return handle(event, context, _get_state)
+
+
+def _parse(event: dict) -> tuple[str, str | None]:
+    body = event.get("body")
+    if body is None:
+        raise BadRequest("missing body")
+    if event.get("isBase64Encoded"):
+        try:
+            body = base64.b64decode(body).decode("utf-8")
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise BadRequest("body is not valid base64 UTF-8") from exc
+    try:
+        data = json.loads(body)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise BadRequest("body is not valid JSON") from exc
+    if not isinstance(data, dict):
+        raise BadRequest("body must be a JSON object")
+    prompt = data.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise BadRequest("prompt must be a non-empty string")
+    user = data.get("user")
+    if user is not None and (not isinstance(user, str) or not USER_RE.match(user)):
+        raise BadRequest("user must match [a-zA-Z0-9_-]{1,64}")
+    return prompt, user
+
+
+def _redactions(*verdicts: Verdict) -> list[dict]:
+    counts: dict[str, int] = {}
+    for v in verdicts:
+        if v.action != "redact":
+            continue
+        for m in v.matches:
+            if m.rule_id in REDACT_RULES:
+                counts[m.type] = counts.get(m.type, 0) + m.count
+    return [{"type": t, "count": c} for t, c in sorted(counts.items())]
+
+
+class _Timer:
+    def __init__(self, totals: dict, key: str):
+        self.totals, self.key = totals, key
+
+    def __enter__(self):
+        self.start = time.perf_counter()
+
+    def __exit__(self, *exc):
+        self.totals[self.key] += (time.perf_counter() - self.start) * 1000
+
+
+def _blocked(log: dict, status: int, stage: str | None, reason: str) -> tuple[int, dict]:
+    log.update(final_verdict="blocked", reason_code=reason)
+    body = {"verdict": "blocked", "reason_code": reason}
+    if stage:
+        body = {"verdict": "blocked", "stage": stage, "reason_code": reason}
+    return status, body
+
+
+def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict):
+    try:
+        prompt, user = _parse(event)
+    except BadRequest as exc:
+        log.update(final_verdict="blocked", reason_code="BAD_REQUEST")
+        return 400, {"error": "bad_request", "detail": str(exc)}
+    log.update(user=user, prompt_chars=len(prompt))
+
+    if len(prompt) > POLICY.max_prompt_chars:
+        # Checked before normalizing so oversized bodies cost nothing; hash the raw text.
+        log.update(
+            prompt_sha256=decision_log.sha256_hex(prompt),
+            inbound={"action": "block", "rules": ["SIZE_001"], "counts": {"SIZE_001": 1}},
+        )
+        return _blocked(log, 413, None, "SIZE_001")
+
+    state = get_state()
+    log.update(stage=state.config.stage, model_id=state.config.model_id)
+
+    with _Timer(ms, "dlp"):
+        log["prompt_sha256"] = decision_log.sha256_hex(normalize(prompt).text)
+        inbound = inspect(prompt, "inbound", POLICY)
+    log["inbound"] = decision_log.stage_summary(inbound)
+    if inbound.action == "block":
+        return _blocked(log, 403, "inbound", inbound.reason_code)
+
+    with _Timer(ms, "retrieval"):
+        snippets = state.retriever.search(inbound.text)
+    log["sources"] = sources(snippets)
+
+    with _Timer(ms, "dlp"):
+        egress = inspect(user_message(inbound.text, snippets), "egress", POLICY)
+    log["egress"] = decision_log.stage_summary(egress)
+    if egress.action == "block":
+        return _blocked(log, 403, "egress", egress.reason_code)
+
+    try:
+        with _Timer(ms, "model"):
+            result = state.model.converse(state.system_prompt, egress.text)
+    except UpstreamError:
+        return _blocked(log, 502, None, "UPSTREAM_001")
+    log.update(input_tokens=result.input_tokens, output_tokens=result.output_tokens)
+
+    with _Timer(ms, "dlp"):
+        outbound = inspect(result.text, "outbound", POLICY, canary=state.canary)
+    log["outbound"] = decision_log.stage_summary(outbound)
+    if outbound.action == "block":
+        return _blocked(log, 403, "outbound", outbound.reason_code)
+
+    verdicts = (inbound, egress, outbound)
+    verdict = "redacted" if any(v.action == "redact" for v in verdicts) else "allow"
+    log.update(final_verdict=verdict, reason_code=None)
+    return 200, {
+        "verdict": verdict,
+        "answer": outbound.text,
+        "redactions": _redactions(*verdicts),
+        "sources": log["sources"],
+    }
+
+
+def handle(event, context, get_state: Callable[[], State]) -> dict:
+    started = time.perf_counter()
+    request_id = getattr(context, "aws_request_id", None) or "unknown"
+    event = event if isinstance(event, dict) else {}
+    identity = (event.get("requestContext") or {}).get("identity") or {}
+    log: dict = {
+        "request_id": request_id,
+        "stage": os.environ.get("STAGE"),
+        "api_key_id": identity.get("apiKeyId"),
+        "source_ip": identity.get("sourceIp"),
+    }
+    ms = {"dlp": 0.0, "retrieval": 0.0, "model": 0.0}
+
+    try:
+        status, body = _process(event, get_state, log, ms)
+    except Exception:  # noqa: BLE001 - fail closed on anything unexpected
+        status, body = _blocked(log, 500, None, "INTERNAL_001")
+
+    log["http_status"] = status
+    log["latency_ms"] = {
+        "total": round((time.perf_counter() - started) * 1000),
+        **{k: round(v) for k, v in ms.items()},
+    }
+    decision_log.emit(decision_log.build_record(**log))
+    return {
+        "statusCode": status,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps({"request_id": request_id, **body}),
+    }
