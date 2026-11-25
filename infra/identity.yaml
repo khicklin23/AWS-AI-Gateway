@@ -1,0 +1,99 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Secure AI Gateway v2 - IAM Identity Center groups that drive Verified Access (Cedar)
+  and per-group DLP (PROJECT_SPEC.md 12.3). Deployed once as stack aigw-identity. Free.
+
+Parameters:
+  IdentityStoreId:
+    Type: String
+    AllowedPattern: "^d-[0-9a-f]{10}$"
+    Description: aws sso-admin list-instances --query 'Instances[0].IdentityStoreId'
+  DemoUserId:
+    Type: String
+    Default: ""
+    Description: Identity Center user ID to add to the groups below for demos ("" = none).
+  DemoInEngineering:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+  DemoInFinance:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+  DemoInHr:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+
+Conditions:
+  HasDemoUser: !Not [!Equals [!Ref DemoUserId, ""]]
+  AddEngineering: !And [!Condition HasDemoUser, !Equals [!Ref DemoInEngineering, "true"]]
+  AddFinance: !And [!Condition HasDemoUser, !Equals [!Ref DemoInFinance, "true"]]
+  AddHr: !And [!Condition HasDemoUser, !Equals [!Ref DemoInHr, "true"]]
+
+Resources:
+  EngineeringGroup:
+    Type: AWS::IdentityStore::Group
+    Properties:
+      IdentityStoreId: !Ref IdentityStoreId
+      DisplayName: aigw-engineering
+      Description: Secure AI Gateway - engineering (cards and SSNs blocked)
+
+  FinanceGroup:
+    Type: AWS::IdentityStore::Group
+    Properties:
+      IdentityStoreId: !Ref IdentityStoreId
+      DisplayName: aigw-finance
+      Description: Secure AI Gateway - finance (card numbers restored in answers)
+
+  HrGroup:
+    Type: AWS::IdentityStore::Group
+    Properties:
+      IdentityStoreId: !Ref IdentityStoreId
+      DisplayName: aigw-hr
+      Description: Secure AI Gateway - HR (SSNs restored in answers)
+
+  DemoEngineering:
+    Type: AWS::IdentityStore::GroupMembership
+    Condition: AddEngineering
+    Properties:
+      IdentityStoreId: !Ref IdentityStoreId
+      GroupId: !GetAtt EngineeringGroup.GroupId
+      MemberId: { UserId: !Ref DemoUserId }
+
+  DemoFinance:
+    Type: AWS::IdentityStore::GroupMembership
+    Condition: AddFinance
+    Properties:
+      IdentityStoreId: !Ref IdentityStoreId
+      GroupId: !GetAtt FinanceGroup.GroupId
+      MemberId: { UserId: !Ref DemoUserId }
+
+  DemoHr:
+    Type: AWS::IdentityStore::GroupMembership
+    Condition: AddHr
+    Properties:
+      IdentityStoreId: !Ref IdentityStoreId
+      GroupId: !GetAtt HrGroup.GroupId
+      MemberId: { UserId: !Ref DemoUserId }
+
+Outputs:
+  IdentityStoreId:
+    Value: !Ref IdentityStoreId
+    Export: { Name: aigw-identity-IdentityStoreId }
+  EngineeringGroupId:
+    Value: !GetAtt EngineeringGroup.GroupId
+    Export: { Name: aigw-identity-EngineeringGroupId }
+  FinanceGroupId:
+    Value: !GetAtt FinanceGroup.GroupId
+    Export: { Name: aigw-identity-FinanceGroupId }
+  HrGroupId:
+    Value: !GetAtt HrGroup.GroupId
+    Export: { Name: aigw-identity-HrGroupId }
+  # Lambda env AVA_GROUP_IDS (id -> name). Names must match policy.json "groups".
+  AvaGroupIds:
+    Value: !Sub
+      - '{"${E}": "aigw-engineering", "${F}": "aigw-finance", "${H}": "aigw-hr"}'
+      - E: !GetAtt EngineeringGroup.GroupId
+        F: !GetAtt FinanceGroup.GroupId
+        H: !GetAtt HrGroup.GroupId

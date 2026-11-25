@@ -36,6 +36,23 @@ Parameters:
     Description: >-
       Layer 4 (PROJECT_SPEC.md 2.3): only allow the role's Bedrock calls through the
       bedrock-runtime endpoint (aws:SourceVpce condition).
+  # v2 Verified Access settings (PROJECT_SPEC.md 12.4). Set by scripts/ava_config.py
+  # (make access-config) after the access stack is up; "" = ALB requests get 403.
+  AvaPublicKeys:
+    Type: String
+    Default: ""
+    Description: JSON {kid -> PEM} of pinned Verified Access public keys (public, not secret).
+  AvaSigner:
+    Type: String
+    Default: ""
+    Description: Verified Access instance ARN expected in the JWT signer header.
+  IdentityStoreId:
+    Type: String
+    Default: ""
+  AvaGroupIds:
+    Type: String
+    Default: ""
+    Description: JSON {group id -> group name} from the aigw-identity stack.
 
 Conditions:
   TwoAz: !Equals [!Ref AzCount, 2]
@@ -74,9 +91,10 @@ Resources:
       Tags:
         - { Key: Name, Value: !Sub "aigw-${Stage}-private-a" }
 
+  # Always created (free): the v2 internal ALB needs two AZs. Interface endpoints and
+  # the Lambda only use it when AzCount=2.
   PrivateSubnetB:
     Type: AWS::EC2::Subnet
-    Condition: TwoAz
     Properties:
       VpcId: !Ref Vpc
       CidrBlock: 10.20.2.0/24
@@ -101,7 +119,6 @@ Resources:
 
   PrivateSubnetBRouteTableAssociation:
     Type: AWS::EC2::SubnetRouteTableAssociation
-    Condition: TwoAz
     Properties:
       SubnetId: !Ref PrivateSubnetB
       RouteTableId: !Ref PrivateRouteTable
@@ -343,6 +360,10 @@ Resources:
           LOG_LEVEL: INFO
           MAX_TOKENS: "512"
           TEMPERATURE: "0.2"
+          AVA_PUBLIC_KEYS: !Ref AvaPublicKeys
+          AVA_SIGNER: !Ref AvaSigner
+          IDENTITY_STORE_ID: !Ref IdentityStoreId
+          AVA_GROUP_IDS: !Ref AvaGroupIds
       Events:
         Chat:
           Type: Api
@@ -402,3 +423,22 @@ Outputs:
     Value: !Ref DecisionLogGroup
   BedrockEndpointId:
     Value: !Ref BedrockRuntimeEndpoint
+  # Imported by infra/access.yaml (stack aigw-<stage>-access).
+  VpcId:
+    Value: !Ref Vpc
+    Export: { Name: !Sub "aigw-${Stage}-VpcId" }
+  PrivateSubnetA:
+    Value: !Ref PrivateSubnetA
+    Export: { Name: !Sub "aigw-${Stage}-PrivateSubnetA" }
+  PrivateSubnetB:
+    Value: !Ref PrivateSubnetB
+    Export: { Name: !Sub "aigw-${Stage}-PrivateSubnetB" }
+  EndpointSecurityGroupId:
+    Value: !Ref EndpointSecurityGroup
+    Export: { Name: !Sub "aigw-${Stage}-EndpointSecurityGroupId" }
+  GatewayFunctionArn:
+    Value: !GetAtt GatewayFunction.Arn
+    Export: { Name: !Sub "aigw-${Stage}-GatewayFunctionArn" }
+  GatewayRoleName:
+    Value: !Ref GatewayRole
+    Export: { Name: !Sub "aigw-${Stage}-GatewayRoleName" }

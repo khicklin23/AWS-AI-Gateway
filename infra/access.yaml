@@ -1,0 +1,288 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Secure AI Gateway v2 - zero-trust access (PROJECT_SPEC.md 12). AWS Verified Access with
+  an IAM Identity Center trust provider and a Cedar group policy, in front of an internal
+  ALB that invokes the gateway Lambda. BILLABLE while up (Verified Access endpoint ~$0.27/h,
+  ALB, identitystore endpoint): make access-up / make access-down.
+
+Parameters:
+  Stage:
+    Type: String
+    AllowedValues: [dev, prod]
+  DomainName:
+    Type: String
+    Default: aigwdemo.com
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+  SubDomain:
+    Type: String
+    Default: chat
+  RequireVerifiedEmail:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Cedar also requires user.email.verified (AWS example policy).
+
+Conditions:
+  VerifiedEmail: !Equals [!Ref RequireVerifiedEmail, "true"]
+
+Resources:
+  # ------------------------------------------------------------ certificate and logs
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Sub "${SubDomain}.${DomainName}"
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Sub "${SubDomain}.${DomainName}"
+          HostedZoneId: !Ref HostedZoneId
+      Tags:
+        - { Key: Project, Value: secure-ai-gateway }
+        - { Key: Stage, Value: !Ref Stage }
+
+  AccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aigw/${Stage}/verified-access"
+      RetentionInDays: 30
+
+  # ------------------------------------------------------------ Verified Access
+  TrustProvider:
+    Type: AWS::EC2::VerifiedAccessTrustProvider
+    Properties:
+      TrustProviderType: user
+      UserTrustProviderType: iam-identity-center
+      PolicyReferenceName: idc # Cedar: context.idc.*
+      Description: IAM Identity Center (users sign in with MFA)
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-idc" }
+
+  Instance:
+    Type: AWS::EC2::VerifiedAccessInstance
+    Properties:
+      Description: !Sub "aigw-${Stage} zero-trust access"
+      VerifiedAccessTrustProviderIds: [!Ref TrustProvider]
+      LoggingConfigurations:
+        LogVersion: ocsf-1.0.0-rc.2
+        IncludeTrustContext: true
+        CloudWatchLogs:
+          Enabled: true
+          LogGroup: !Ref AccessLogGroup
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-vai" }
+
+  # Group IDs, not names: renaming a group must not silently change access (AWS guidance).
+  AccessGroup:
+    Type: AWS::EC2::VerifiedAccessGroup
+    Properties:
+      VerifiedAccessInstanceId: !Ref Instance
+      Description: Members of the three aigw groups only
+      PolicyEnabled: true
+      PolicyDocument: !Sub
+        - |
+          permit(principal, action, resource)
+          when {
+            ${EmailCheck}
+            (context.idc.groups has "${Eng}"
+              || context.idc.groups has "${Fin}"
+              || context.idc.groups has "${Hr}")
+          };
+        - EmailCheck: !If [VerifiedEmail, "context.idc.user.email.verified == true &&", ""]
+          Eng: !ImportValue aigw-identity-EngineeringGroupId
+          Fin: !ImportValue aigw-identity-FinanceGroupId
+          Hr: !ImportValue aigw-identity-HrGroupId
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-vagroup" }
+
+  # ------------------------------------------------------------ security groups
+  EndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub "aigw-${Stage}-ava-endpoint-sg"
+      GroupDescription: Verified Access endpoint ENIs - egress 443 to the ALB only
+      VpcId: !ImportValue
+        Fn::Sub: "aigw-${Stage}-VpcId"
+      SecurityGroupEgress:
+        - Description: placeholder (replaced by the ALB rule below; removes allow-all)
+          IpProtocol: icmp
+          FromPort: -1
+          ToPort: -1
+          CidrIp: 127.0.0.1/32
+
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub "aigw-${Stage}-alb-sg"
+      GroupDescription: Internal ALB - inbound 443 from the Verified Access endpoint only
+      VpcId: !ImportValue
+        Fn::Sub: "aigw-${Stage}-VpcId"
+      # ALB -> Lambda invocation does not use the network; no egress needed.
+      SecurityGroupEgress:
+        - Description: no egress (blocks the default allow-all)
+          IpProtocol: icmp
+          FromPort: -1
+          ToPort: -1
+          CidrIp: 127.0.0.1/32
+
+  EndpointToAlb:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref EndpointSecurityGroup
+      Description: HTTPS to the internal ALB
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      DestinationSecurityGroupId: !Ref AlbSecurityGroup
+
+  AlbFromEndpoint:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref AlbSecurityGroup
+      Description: HTTPS from the Verified Access endpoint only
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      SourceSecurityGroupId: !Ref EndpointSecurityGroup
+
+  # ------------------------------------------------------------ internal ALB -> Lambda
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "aigw-${Stage}-alb"
+      Scheme: internal
+      Type: application
+      Subnets:
+        - !ImportValue
+          Fn::Sub: "aigw-${Stage}-PrivateSubnetA"
+        - !ImportValue
+          Fn::Sub: "aigw-${Stage}-PrivateSubnetB"
+      SecurityGroups: [!Ref AlbSecurityGroup]
+      LoadBalancerAttributes:
+        - Key: routing.http.drop_invalid_header_fields.enabled
+          Value: "true"
+      Tags:
+        - { Key: Project, Value: secure-ai-gateway }
+        - { Key: Stage, Value: !Ref Stage }
+
+  InvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !ImportValue
+        Fn::Sub: "aigw-${Stage}-GatewayFunctionArn"
+      Action: lambda:InvokeFunction
+      Principal: elasticloadbalancing.amazonaws.com
+      # Fixed target group name avoids a permission <-> target group cycle.
+      SourceArn: !Sub "arn:${AWS::Partition}:elasticloadbalancing:${AWS::Region}:${AWS::AccountId}:targetgroup/aigw-${Stage}-gw-tg/*"
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    DependsOn: InvokePermission
+    Properties:
+      Name: !Sub "aigw-${Stage}-gw-tg"
+      TargetType: lambda
+      Targets:
+        - Id: !ImportValue
+            Fn::Sub: "aigw-${Stage}-GatewayFunctionArn"
+      HealthCheckEnabled: false
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates:
+        - CertificateArn: !Ref Certificate
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  # ------------------------------------------------------------ public broker endpoint
+  Endpoint:
+    Type: AWS::EC2::VerifiedAccessEndpoint
+    DependsOn: HttpsListener
+    Properties:
+      VerifiedAccessGroupId: !Ref AccessGroup
+      EndpointType: load-balancer
+      AttachmentType: vpc
+      ApplicationDomain: !Sub "${SubDomain}.${DomainName}"
+      DomainCertificateArn: !Ref Certificate
+      EndpointDomainPrefix: aigw
+      SecurityGroupIds: [!Ref EndpointSecurityGroup]
+      LoadBalancerOptions:
+        LoadBalancerArn: !Ref LoadBalancer
+        Port: 443
+        Protocol: https
+        SubnetIds:
+          - !ImportValue
+            Fn::Sub: "aigw-${Stage}-PrivateSubnetA"
+          - !ImportValue
+            Fn::Sub: "aigw-${Stage}-PrivateSubnetB"
+      Description: !Sub "${SubDomain}.${DomainName} -> internal ALB -> gateway Lambda"
+      Tags:
+        - { Key: Name, Value: !Sub "aigw-${Stage}-chat" }
+
+  DnsRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Sub "${SubDomain}.${DomainName}."
+      Type: CNAME
+      TTL: "300"
+      ResourceRecords: [!GetAtt Endpoint.EndpointDomain]
+
+  # ------------------------------------------------------------ group lookups (12.4)
+  # Identity Center tokens carry no groups, so the Lambda reads memberships privately.
+  IdentityStoreEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !ImportValue
+        Fn::Sub: "aigw-${Stage}-VpcId"
+      VpcEndpointType: Interface
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.identitystore"
+      PrivateDnsEnabled: true
+      SubnetIds:
+        - !ImportValue
+          Fn::Sub: "aigw-${Stage}-PrivateSubnetA"
+      SecurityGroupIds:
+        - !ImportValue
+          Fn::Sub: "aigw-${Stage}-EndpointSecurityGroupId"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: GatewayRoleMembershipReadOnly
+            Effect: Allow
+            Principal: "*"
+            Action: identitystore:ListGroupMembershipsForMember
+            Resource: "*"
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigw-${Stage}-gateway"
+
+  GatewayGroupLookupPolicy:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      RoleName: !ImportValue
+        Fn::Sub: "aigw-${Stage}-GatewayRoleName"
+      PolicyName: identitystore-membership-read
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # One read-only action; Identity Store membership ARNs are not scoped per store.
+          - Sid: ListMembershipsOnly
+            Effect: Allow
+            Action: identitystore:ListGroupMembershipsForMember
+            Resource: "*"
+
+Outputs:
+  Url:
+    Value: !Sub "https://${SubDomain}.${DomainName}"
+  InstanceArn:
+    Description: Lambda env AVA_SIGNER (the JWT "signer" header must equal this)
+    Value: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:verified-access-instance/${Instance}"
+  EndpointDomain:
+    Value: !GetAtt Endpoint.EndpointDomain
+  LoadBalancerDns:
+    Description: Must resolve to private 10.20.x.x addresses only (P14.4)
+    Value: !GetAtt LoadBalancer.DNSName

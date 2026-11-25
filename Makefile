@@ -5,9 +5,12 @@ REGION  ?= us-east-2
 STACK   := aigw-$(STAGE)
 VENV    := .venv/bin
 AWS     := aws --profile $(PROFILE) --region $(REGION)
+DOMAIN  ?= aigwdemo.com
+ACCESS_STACK := aigw-$(STAGE)-access
 
 .PHONY: help hooks test lint validate build deploy-dev eval logs teardown-dev \
-	splunk-up splunk-down splunk-setup forward teardown-prod upload-docs ui
+	splunk-up splunk-down splunk-setup forward teardown-prod upload-docs ui \
+	identity-up access-up access-config access-keys access-down
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1
@@ -26,7 +29,7 @@ lint:
 
 validate:
 	sam validate --lint --region $(REGION)
-	$(VENV)/cfn-lint template.yaml
+	$(VENV)/cfn-lint template.yaml infra/identity.yaml infra/access.yaml
 
 build:
 	sam build --config-env $(STAGE)
@@ -35,6 +38,8 @@ deploy-dev:
 	@echo "This creates BILLABLE resources in stack aigw-dev (interface endpoints bill hourly)."
 	@read -p "Type 'deploy' to continue: " ans && [ "$$ans" = "deploy" ]
 	sam deploy --config-env dev --profile $(PROFILE)
+	@# sam deploy may reset the Verified Access parameters; re-apply them if access is up.
+	$(VENV)/python scripts/ava_config.py --stage dev --if-access-up
 
 # Sample docs + synthetic sensitive docs share the docs/ prefix the Lambda reads.
 upload-docs:
@@ -50,6 +55,8 @@ logs:
 	$(AWS) logs tail /aigw/$(STAGE)/decisions --since 10m
 
 teardown-dev:
+	@if $(AWS) cloudformation describe-stacks --stack-name aigw-dev-access >/dev/null 2>&1; then \
+	  echo "aigw-dev-access imports this stack's exports: run make access-down first."; exit 1; fi
 	@BUCKET=$$($(AWS) cloudformation describe-stacks --stack-name aigw-dev \
 	  --query "Stacks[0].Outputs[?OutputKey=='DocsBucketName'].OutputValue" --output text 2>/dev/null); \
 	if [ -n "$$BUCKET" ] && [ "$$BUCKET" != "None" ]; then $(AWS) s3 rm s3://$$BUCKET --recursive; fi
@@ -81,3 +88,46 @@ forward:
 GROUP ?= aigw-finance
 ui:
 	$(VENV)/python scripts/ui_dev.py --as $(GROUP)
+
+# ---------------------------------------------------------------- v2: Verified Access
+# Identity Center groups (free). DEMO_USER_ID = your Identity Center user ID;
+# DEMO_GROUPS picks memberships, e.g. DEMO_GROUPS="finance hr".
+DEMO_USER_ID ?=
+DEMO_GROUPS  ?= finance
+identity-up:
+	@read -p "Create/update the aigw-identity groups in IAM Identity Center? Type 'deploy': " ans && [ "$$ans" = "deploy" ]
+	$(AWS) cloudformation deploy --stack-name aigw-identity --template-file infra/identity.yaml \
+	  --no-fail-on-empty-changeset --tags Project=secure-ai-gateway Owner=kaden \
+	  --parameter-overrides \
+	    IdentityStoreId=$$($(AWS) sso-admin list-instances --query 'Instances[0].IdentityStoreId' --output text) \
+	    DemoUserId=$(DEMO_USER_ID) \
+	    DemoInEngineering=$(if $(filter engineering,$(DEMO_GROUPS)),true,false) \
+	    DemoInFinance=$(if $(filter finance,$(DEMO_GROUPS)),true,false) \
+	    DemoInHr=$(if $(filter hr,$(DEMO_GROUPS)),true,false)
+
+# Billable while up: Verified Access endpoint (~$0.27/h), internal ALB (~$0.02/h + LCU),
+# identitystore interface endpoint (~$0.01/h). Tear down after every session.
+access-up:
+	@echo "BILLABLE: Verified Access endpoint ~\$$0.27/h + ALB + identitystore endpoint (~\$$7/day if left up)."
+	@read -p "Type 'deploy' to create $(ACCESS_STACK): " ans && [ "$$ans" = "deploy" ]
+	$(AWS) cloudformation deploy --stack-name $(ACCESS_STACK) --template-file infra/access.yaml \
+	  --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
+	  --tags Project=secure-ai-gateway Stage=$(STAGE) Owner=kaden \
+	  --parameter-overrides Stage=$(STAGE) DomainName=$(DOMAIN) \
+	    HostedZoneId=$$($(AWS) route53 list-hosted-zones-by-name --dns-name $(DOMAIN) \
+	      --query 'HostedZones[0].Id' --output text | sed 's|/hostedzone/||')
+	$(MAKE) access-config
+	@echo "Open https://chat.$(DOMAIN). First sign-in after a key rotation returns 403: run make access-keys and retry."
+	@echo "REMINDER: make access-down when finished."
+
+access-config access-keys:
+	$(VENV)/python scripts/ava_config.py --stage $(STAGE)
+
+access-down:
+	@read -p "Type 'delete $(ACCESS_STACK)' to remove the access stack: " ans && [ "$$ans" = "delete $(ACCESS_STACK)" ]
+	$(AWS) cloudformation delete-stack --stack-name $(ACCESS_STACK)
+	$(AWS) cloudformation wait stack-delete-complete --stack-name $(ACCESS_STACK)
+	@echo "Leftover Verified Access endpoints (expect none):"
+	@$(AWS) ec2 describe-verified-access-endpoints --query 'length(VerifiedAccessEndpoints)'
+	@echo "Leftover aigw ALBs (expect none):"
+	@$(AWS) elbv2 describe-load-balancers --query "length(LoadBalancers[?starts_with(LoadBalancerName, 'aigw-')])"
