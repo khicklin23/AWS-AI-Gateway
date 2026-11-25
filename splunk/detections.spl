@@ -25,3 +25,15 @@ index=aigw sourcetype=aigw:decision
 | bin _time span=5m
 | stats count by _time, api_key_id
 | where count > 10
+
+# D7: Probing for restricted documents
+# denied_hits counts paragraphs that matched but were withheld by doc_access.json
+# (PROJECT_SPEC.md 13.2). Repeated hits from one user suggest fishing for other teams' data.
+index=aigw sourcetype=aigw:decision denied_hits>0
+| eval who=coalesce('identity.user_id', user, api_key_id, "-")
+| eval groups=mvjoin('identity.groups{}', ",")
+| fillnull value="-" groups
+| bin _time span=1h
+| stats count as requests, sum(denied_hits) as withheld, values(entry) as entry by _time, who, groups
+| where requests >= 3
+| sort - withheld

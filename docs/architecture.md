@@ -76,9 +76,27 @@ flowchart TB
 | OWASP | Risk | Controls in this project | Evidence |
 |---|---|---|---|
 | **LLM01** Prompt injection | Direct injection, role override, delimiter spoofing, obfuscated variants | INJ_001–004 inbound; normalization defeats zero-width, homoglyph and fullwidth tricks | Eval cases 16–20; `tests/unit/test_evasion.py` |
-| **LLM02** Sensitive information disclosure | PII and secrets in prompts, documents and answers | SSN/CARD (with checksum validators), AWS key/secret, private key, email, phone, in all three directions | Eval cases 11–15 (15 = egress); D2 in Splunk |
+| **LLM02** Sensitive information disclosure | PII and secrets in prompts, documents and answers | SSN/CARD (with checksum validators), AWS key/secret, private key, email, phone, in all three directions; entitlement-aware retrieval; reversible tokenization so the model never sees raw SSNs or card numbers | Eval cases 11–15 (15 = egress); `test_corpus.py`, `test_handler_tokens.py`; D2 and D7 in Splunk |
 | **LLM07** System prompt leakage | Model reveals its instructions | Deterministic per-stage canary in the system prompt; CANARY_001 blocks it outbound | Eval case 20; unit tests |
 | **LLM10** Unbounded consumption | Cost and availability abuse | API key, usage plan, size limit, max tokens, timeouts | P9.5 proof; D3 in Splunk |
+
+## v2.1: controls a network AI gateway can't provide
+
+Network-level AI gateways (SASE/SSE products) inspect the prompt and the answer on the wire. They can't see which internal documents fed an answer or control what the model itself sees. Two controls in the application close that gap (spec section 13).
+
+**Entitlement-aware retrieval.** `src/gateway/policy/doc_access.json` lists the groups that may retrieve each document (`"*"` = everyone, including the API key path). Restricted documents are filtered out **before ranking**, so neither the answer nor `sources` hints that they exist. A document missing from the manifest is retrievable by no one. Egress DLP still runs on what a user is entitled to: an engineer who retrieves the Jenkins runbook is still blocked on the AWS key in it. The log records only `denied_hits` (a count), which feeds D7 ("probing for restricted documents").
+
+**Reversible tokenization.** SSNs and card numbers become stable placeholders (`<SSN_1>`, `<CARD_1>`) before the model sees them. The same value gets the same placeholder across the prompt and documents, so the model can still tell two customers apart. After outbound DLP, the gateway restores placeholders only for groups allowed to see that type (finance: cards, HR: SSNs). The map lives in Lambda memory for one request and is never stored or logged.
+
+| Design choice | Why |
+|---|---|
+| Restore only after outbound DLP | Anything new the model produces is still inspected; values it invents are redacted for good |
+| Outbound redaction is never reversible | A value the model produced on its own was never authorized by anyone |
+| Placeholder-shaped text from users and documents is defanged (`‹CARD_1›`) | Only gateway-issued placeholders can be restored |
+| A merged span covering two types stays `[REDACTED]` | Its text is not one value, so restoring it could reveal the other type |
+| Credentials can never be listed in `tokenize` | Keys and secrets must stay irreversible (enforced by policy validation) |
+
+*"Why tokenize if everything stays inside AWS?"* It's not about distrusting Bedrock. Whatever the model sees can surface in its answer and in everything downstream (chat history, invocation logs, traces, eval sets). Tokenizing means an injected document can't make the model leak a value it never saw. The same answer can also be shown differently per group, and fewer systems touch real PANs and SSNs, which shrinks PCI/HIPAA audit scope.
 
 ## Known limitations
 
@@ -87,7 +105,9 @@ flowchart TB
 - **Indirect injection in documents** is not checked: injection rules run inbound only; egress checks documents for sensitive data, not instructions.
 - **Small homoglyph table:** covers the common Cyrillic letters only (explicit by design).
 - **Usage-plan throttling is best-effort:** a burst of 20 produced 429s, but 10 requests over about 2 s were all accepted. Firmer options: stage throttling, reserved concurrency (after a quota increase) or AWS WAF rate rules.
-- **Public API endpoint in v1:** v2 (section 12 of the spec) moves to a private API behind Client VPN.
+- **Public API endpoint in v1:** v2 (section 12 of the spec) adds a private chat app reachable only through AWS Verified Access; the API key path stays for machine clients.
+- **Entitlements are per document**, not per paragraph, and live in `doc_access.json` rather than the identity provider.
+- **Tokenization depends on the model repeating placeholders verbatim.** If it rewrites one ("the card ending in 1111"), information is lost (degraded answer), never leaked. Only CARD and SSN are tokenized; email and phone are scanned outbound only.
 - **S3 is network-reachable from the subnet:** the S3 gateway endpoint is a route-table entry, so any workload in the subnet can open TCP 443 to S3 (seen in P9.1). Access is still limited by the endpoint policy (docs bucket, read-only) and IAM. This is not a path to the model.
 - **Source IP is logged:** it is needed for detections but is personal data in some jurisdictions; log retention is 30 days.
 - **Splunk Free has no scheduled alerting:** detections are saved searches and dashboard panels.
