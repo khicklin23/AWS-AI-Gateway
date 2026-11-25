@@ -1,7 +1,10 @@
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests/unit"]
-markers = ["perf: timing tests with generous thresholds"]
+markers = [
+  "perf: timing tests with generous thresholds",
+  "needs_model: integration tests that need Bedrock to answer",
+]
 
 [tool.ruff]
 line-length = 100
