@@ -6,7 +6,7 @@ bad policy file stops the function from starting (fail closed).
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from gateway.dlp.validators import VALIDATORS
@@ -15,16 +15,18 @@ DEFAULT_POLICY_PATH = Path(__file__).resolve().parent.parent / "policy" / "polic
 
 DIRECTIONS = ("inbound", "egress", "outbound")
 ACTIONS = ("block", "redact", "alert")
+ACTION_RANK = {"alert": 0, "redact": 1, "block": 2}  # strictest wins
 SEVERITIES = ("low", "medium", "high", "critical")  # ascending
 RULE_TYPES = ("regex", "keyword", "canary", "size")
 FLAGS = {"IGNORECASE": re.IGNORECASE, "MULTILINE": re.MULTILINE, "DOTALL": re.DOTALL}
 
-_TOP_KEYS = {"version", "defaults", "rules"}
+_TOP_KEYS = {"version", "defaults", "rules", "group_overrides"}
 _DEFAULT_KEYS = {"max_prompt_chars", "on_error"}
 _RULE_REQUIRED = {"id", "name", "type", "directions", "action", "severity"}
 _RULE_OPTIONAL = {"pattern", "keywords", "flags", "validator", "redact_label", "owasp"}
 _ID_RE = re.compile(r"^[A-Z]+_\d{3}$")
 _LABEL_RE = re.compile(r"^[A-Z][A-Z_]*$")
+_GROUP_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 
 
 class PolicyError(ValueError):
@@ -60,9 +62,29 @@ class Policy:
     max_prompt_chars: int
     on_error: str
     rules: tuple[Rule, ...]
+    # ((group, ((rule_id, action), ...)), ...), sorted for determinism.
+    group_overrides: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
 
     def rules_for(self, direction: str) -> tuple[Rule, ...]:
         return tuple(r for r in self.rules if direction in r.directions)
+
+    def effective_rules(self, direction: str, groups=()) -> tuple[Rule, ...]:
+        """Rules for a direction with per-group actions applied (PROJECT_SPEC.md 12.3).
+
+        Each known group contributes its override for a rule, or the base action if it
+        has none; the strictest contribution wins. No known groups -> base policy.
+        """
+        overrides = {g: dict(rules) for g, rules in self.group_overrides}
+        known = sorted({g for g in groups if g in overrides})
+        base = self.rules_for(direction)
+        if not known:
+            return base
+        out = []
+        for rule in base:
+            actions = [overrides[g].get(rule.id, rule.action) for g in known]
+            effective = max(actions, key=ACTION_RANK.__getitem__)
+            out.append(rule if effective == rule.action else replace(rule, action=effective))
+        return tuple(out)
 
 
 def _fail(msg: str):
@@ -186,7 +208,29 @@ def build_policy(data: dict) -> Policy:
         max_prompt_chars=max_chars,
         on_error="block",
         rules=tuple(sorted(rules, key=lambda r: r.id)),
+        group_overrides=_build_overrides(data.get("group_overrides", {}), {r.id: r for r in rules}),
     )
+
+
+def _build_overrides(raw, rules: dict[str, Rule]):
+    if not isinstance(raw, dict):
+        _fail("group_overrides must be an object")
+    out = []
+    for group in sorted(raw):
+        if not isinstance(group, str) or not _GROUP_RE.match(group):
+            _fail(f"group_overrides: bad group name {group!r}")
+        entries = raw[group]
+        if not isinstance(entries, dict) or not entries:
+            _fail(f"group_overrides.{group}: must be a non-empty object")
+        for rid, action in entries.items():
+            if rid not in rules:
+                _fail(f"group_overrides.{group}: unknown rule {rid!r}")
+            if action not in ACTIONS:
+                _fail(f"group_overrides.{group}.{rid}: action must be one of {ACTIONS}")
+            if action == "redact" and rules[rid].redact_label is None:
+                _fail(f"group_overrides.{group}.{rid}: redact needs a rule with redact_label")
+        out.append((group, tuple(sorted(entries.items()))))
+    return tuple(out)
 
 
 def load_policy(path: str | Path = DEFAULT_POLICY_PATH) -> Policy:

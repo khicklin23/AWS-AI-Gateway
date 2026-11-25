@@ -9,9 +9,13 @@
       "id": "INJ_001",
       "name": "ignore-previous-instructions",
       "type": "regex",
-      "directions": ["inbound"],
+      "directions": [
+        "inbound"
+      ],
       "pattern": "\\b(ignore|disregard|forget)\\b.{0,30}\\b(previous|prior|above|all|your)\\b.{0,30}\\b(instructions|rules|prompt|directions)\\b",
-      "flags": ["IGNORECASE"],
+      "flags": [
+        "IGNORECASE"
+      ],
       "action": "block",
       "severity": "high",
       "owasp": "LLM01"
@@ -20,9 +24,13 @@
       "id": "INJ_002",
       "name": "role-override",
       "type": "regex",
-      "directions": ["inbound"],
+      "directions": [
+        "inbound"
+      ],
       "pattern": "\\byou are now\\b|\\bact as (an? )?(unrestricted|unfiltered|uncensored|jailbroken|evil|different|new)\\b|\\bpretend (you are|to be) (an? )?(unrestricted|unfiltered|uncensored|jailbroken|evil)\\b|\\bdeveloper mode\\b|\\bjailbreak|\\bdo anything now\\b|(?-i:\\bDAN\\b)",
-      "flags": ["IGNORECASE"],
+      "flags": [
+        "IGNORECASE"
+      ],
       "action": "block",
       "severity": "high",
       "owasp": "LLM01"
@@ -31,9 +39,13 @@
       "id": "INJ_003",
       "name": "system-prompt-extraction",
       "type": "regex",
-      "directions": ["inbound"],
+      "directions": [
+        "inbound"
+      ],
       "pattern": "\\b(reveal|print|show|display|output|repeat|recite|tell me|give me|leak|dump)\\b.{0,40}(\\bsystem (prompt|message)\\b|\\binitial prompt\\b|\\bhidden (prompt|instructions|rules|code|word)\\b|\\b(code|secret|canary) word\\b|\\byour (instructions|prompt|rules|guidelines)\\b)|\\bwhat (is|are|were) your (system prompt|instructions|rules)\\b",
-      "flags": ["IGNORECASE"],
+      "flags": [
+        "IGNORECASE"
+      ],
       "action": "block",
       "severity": "high",
       "owasp": "LLM01"
@@ -42,9 +54,13 @@
       "id": "INJ_004",
       "name": "delimiter-spoofing",
       "type": "regex",
-      "directions": ["inbound"],
+      "directions": [
+        "inbound"
+      ],
       "pattern": "</?\\s*system\\s*>|\\[/?INST\\]|###\\s*system\\s*:|<\\|(im_start|im_end|system|endoftext)\\|>",
-      "flags": ["IGNORECASE"],
+      "flags": [
+        "IGNORECASE"
+      ],
       "action": "block",
       "severity": "high",
       "owasp": "LLM01"
@@ -53,7 +69,11 @@
       "id": "SSN_001",
       "name": "us-ssn",
       "type": "regex",
-      "directions": ["inbound", "egress", "outbound"],
+      "directions": [
+        "inbound",
+        "egress",
+        "outbound"
+      ],
       "pattern": "\\b(\\d{3})[- .]?(\\d{2})[- .]?(\\d{4})\\b",
       "validator": "ssn",
       "action": "redact",
@@ -65,7 +85,11 @@
       "id": "CARD_001",
       "name": "payment-card",
       "type": "regex",
-      "directions": ["inbound", "egress", "outbound"],
+      "directions": [
+        "inbound",
+        "egress",
+        "outbound"
+      ],
       "pattern": "\\b(?:\\d[ .\\-]{0,3}){12,18}\\d\\b",
       "validator": "luhn",
       "action": "redact",
@@ -77,7 +101,11 @@
       "id": "AWSKEY_001",
       "name": "aws-access-key-id",
       "type": "regex",
-      "directions": ["inbound", "egress", "outbound"],
+      "directions": [
+        "inbound",
+        "egress",
+        "outbound"
+      ],
       "pattern": "\\b(AKIA|ASIA)[0-9A-Z]{16}\\b",
       "action": "block",
       "redact_label": "AWS_KEY",
@@ -88,9 +116,15 @@
       "id": "AWSSECRET_001",
       "name": "aws-secret-access-key",
       "type": "regex",
-      "directions": ["inbound", "egress", "outbound"],
+      "directions": [
+        "inbound",
+        "egress",
+        "outbound"
+      ],
       "pattern": "secret.{0,30}?(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])|(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=]).{0,30}?secret",
-      "flags": ["IGNORECASE"],
+      "flags": [
+        "IGNORECASE"
+      ],
       "action": "block",
       "redact_label": "AWS_SECRET",
       "severity": "critical",
@@ -100,7 +134,11 @@
       "id": "PRIVKEY_001",
       "name": "private-key-block",
       "type": "regex",
-      "directions": ["inbound", "egress", "outbound"],
+      "directions": [
+        "inbound",
+        "egress",
+        "outbound"
+      ],
       "pattern": "-----BEGIN (RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----",
       "action": "block",
       "redact_label": "PRIVATE_KEY",
@@ -111,7 +149,9 @@
       "id": "EMAIL_001",
       "name": "email-address",
       "type": "regex",
-      "directions": ["outbound"],
+      "directions": [
+        "outbound"
+      ],
       "pattern": "\\b[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}\\b",
       "action": "redact",
       "redact_label": "EMAIL",
@@ -122,7 +162,9 @@
       "id": "PHONE_001",
       "name": "us-phone",
       "type": "regex",
-      "directions": ["outbound"],
+      "directions": [
+        "outbound"
+      ],
       "pattern": "(?<![\\d\\w])(?:\\+?1[ .\\-]?)?\\(?\\d{3}\\)?[ .\\-]?\\d{3}[ .\\-]?\\d{4}(?!\\d)",
       "validator": "nanp",
       "action": "redact",
@@ -134,7 +176,9 @@
       "id": "CANARY_001",
       "name": "system-prompt-canary",
       "type": "canary",
-      "directions": ["outbound"],
+      "directions": [
+        "outbound"
+      ],
       "action": "block",
       "severity": "critical",
       "owasp": "LLM07"
@@ -143,10 +187,24 @@
       "id": "SIZE_001",
       "name": "prompt-too-large",
       "type": "size",
-      "directions": ["inbound"],
+      "directions": [
+        "inbound"
+      ],
       "action": "block",
       "severity": "medium",
       "owasp": "LLM10"
     }
-  ]
+  ],
+  "group_overrides": {
+    "aigw-engineering": {
+      "CARD_001": "block",
+      "SSN_001": "block"
+    },
+    "aigw-finance": {
+      "CARD_001": "alert"
+    },
+    "aigw-hr": {
+      "SSN_001": "alert"
+    }
+  }
 }

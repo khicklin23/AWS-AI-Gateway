@@ -56,7 +56,14 @@ def _redact(original: str, hits: list[tuple[int, int, Rule]]) -> str:
     return out
 
 
-def inspect(text: str, direction: str, policy: Policy, *, canary: str | None = None) -> Verdict:
+def inspect(
+    text: str,
+    direction: str,
+    policy: Policy,
+    *,
+    canary: str | None = None,
+    groups: tuple[str, ...] | frozenset[str] = (),
+) -> Verdict:
     if direction not in DIRECTIONS:
         raise ValueError(f"unknown direction {direction!r}")
     if not isinstance(text, str):
@@ -64,7 +71,7 @@ def inspect(text: str, direction: str, policy: Policy, *, canary: str | None = N
 
     norm = normalize(text)
     found: list[tuple[Rule, list[tuple[int, int]]]] = []
-    for rule in policy.rules_for(direction):  # already sorted by id
+    for rule in policy.effective_rules(direction, groups):  # sorted by id
         spans = detectors.find(
             rule,
             norm.text,
