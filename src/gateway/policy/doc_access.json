@@ -1,11 +1,32 @@
 {
-  "customer-billing-escalations.md": ["aigw-finance"],
-  "expense-policy.md": ["*"],
-  "hr-payroll-corrections.md": ["aigw-hr"],
-  "office-info.md": ["*"],
-  "onboarding.md": ["*"],
-  "pto-policy.md": ["*"],
-  "retired-jenkins-runbook.md": ["aigw-engineering"],
-  "security-policy.md": ["*"],
-  "vendor-directory.md": ["aigw-finance"]
+  "customer-billing-escalations.md": [
+    "aigw-finance"
+  ],
+  "expense-policy.md": [
+    "*"
+  ],
+  "hr-payroll-corrections.md": [
+    "aigw-hr"
+  ],
+  "office-info.md": [
+    "*"
+  ],
+  "onboarding.md": [
+    "*"
+  ],
+  "partner-portal-faq.md": [
+    "*"
+  ],
+  "pto-policy.md": [
+    "*"
+  ],
+  "retired-jenkins-runbook.md": [
+    "aigw-engineering"
+  ],
+  "security-policy.md": [
+    "*"
+  ],
+  "vendor-directory.md": [
+    "aigw-finance"
+  ]
 }

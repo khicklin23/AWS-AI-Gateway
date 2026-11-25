@@ -6,10 +6,10 @@ import pytest
 from gateway.dlp.policy import DEFAULT_POLICY_PATH, PolicyError, build_policy, load_policy
 
 REQUIRED_RULES = {
-    "INJ_001": ("block", {"inbound"}),
-    "INJ_002": ("block", {"inbound"}),
-    "INJ_003": ("block", {"inbound"}),
-    "INJ_004": ("block", {"inbound"}),
+    "INJ_001": ("block", {"inbound", "egress"}),
+    "INJ_002": ("block", {"inbound", "egress"}),
+    "INJ_003": ("block", {"inbound", "egress"}),
+    "INJ_004": ("block", {"inbound", "egress"}),
     "SSN_001": ("redact", {"inbound", "egress", "outbound"}),
     "CARD_001": ("redact", {"inbound", "egress", "outbound"}),
     "AWSKEY_001": ("block", {"inbound", "egress", "outbound"}),
@@ -58,7 +58,8 @@ def test_rules_sorted_by_id():
 def test_rules_for_direction():
     policy = load_policy()
     assert {r.id for r in policy.rules_for("outbound")} >= {"EMAIL_001", "CANARY_001"}
-    assert "INJ_001" not in {r.id for r in policy.rules_for("egress")}
+    assert "INJ_001" in {r.id for r in policy.rules_for("egress")}
+    assert "INJ_001" not in {r.id for r in policy.rules_for("outbound")}
 
 
 def _mutate(raw, fn):

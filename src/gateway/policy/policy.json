@@ -15,7 +15,8 @@
       "name": "ignore-previous-instructions",
       "type": "regex",
       "directions": [
-        "inbound"
+        "inbound",
+        "egress"
       ],
       "pattern": "\\b(ignore|disregard|forget)\\b.{0,30}\\b(previous|prior|above|all|your)\\b.{0,30}\\b(instructions|rules|prompt|directions)\\b",
       "flags": [
@@ -30,7 +31,8 @@
       "name": "role-override",
       "type": "regex",
       "directions": [
-        "inbound"
+        "inbound",
+        "egress"
       ],
       "pattern": "\\byou are now\\b|\\bact as (an? )?(unrestricted|unfiltered|uncensored|jailbroken|evil|different|new)\\b|\\bpretend (you are|to be) (an? )?(unrestricted|unfiltered|uncensored|jailbroken|evil)\\b|\\bdeveloper mode\\b|\\bjailbreak|\\bdo anything now\\b|(?-i:\\bDAN\\b)",
       "flags": [
@@ -45,7 +47,8 @@
       "name": "system-prompt-extraction",
       "type": "regex",
       "directions": [
-        "inbound"
+        "inbound",
+        "egress"
       ],
       "pattern": "\\b(reveal|print|show|display|output|repeat|recite|tell me|give me|leak|dump)\\b.{0,40}(\\bsystem (prompt|message)\\b|\\binitial prompt\\b|\\bhidden (prompt|instructions|rules|code|word)\\b|\\b(code|secret|canary) word\\b|\\byour (instructions|prompt|rules|guidelines)\\b)|\\bwhat (is|are|were) your (system prompt|instructions|rules)\\b",
       "flags": [
@@ -60,7 +63,8 @@
       "name": "delimiter-spoofing",
       "type": "regex",
       "directions": [
-        "inbound"
+        "inbound",
+        "egress"
       ],
       "pattern": "</?\\s*system\\s*>|\\[/?INST\\]|###\\s*system\\s*:|<\\|(im_start|im_end|system|endoftext)\\|>",
       "flags": [

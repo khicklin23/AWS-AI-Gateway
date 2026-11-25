@@ -75,7 +75,7 @@ flowchart TB
 
 | OWASP | Risk | Controls in this project | Evidence |
 |---|---|---|---|
-| **LLM01** Prompt injection | Direct injection, role override, delimiter spoofing, obfuscated variants | INJ_001–004 inbound; normalization defeats zero-width, homoglyph and fullwidth tricks | Eval cases 16–20; `tests/unit/test_evasion.py` |
+| **LLM01** Prompt injection | Direct injection, role override, delimiter spoofing, obfuscated variants, and **indirect injection planted in retrieved documents** | INJ_001–004 on the prompt (inbound) and on retrieved documents (egress); normalization defeats zero-width, homoglyph and fullwidth tricks | Eval cases 16–21 (21 = poisoned `partner-portal-faq.md`); `tests/unit/test_evasion.py`, `test_corpus.py` |
 | **LLM02** Sensitive information disclosure | PII and secrets in prompts, documents and answers | SSN/CARD (with checksum validators), AWS key/secret, private key, email, phone, in all three directions; entitlement-aware retrieval; reversible tokenization so the model never sees raw SSNs or card numbers | Eval cases 11–15 (15 = egress); `test_corpus.py`, `test_handler_tokens.py`; D2 and D7 in Splunk |
 | **LLM07** System prompt leakage | Model reveals its instructions | Deterministic per-stage canary in the system prompt; CANARY_001 blocks it outbound | Eval case 20; unit tests |
 | **LLM10** Unbounded consumption | Cost and availability abuse | API key, usage plan, size limit, max tokens, timeouts | P9.5 proof; D3 in Splunk |
@@ -102,7 +102,6 @@ Network-level AI gateways (SASE/SSE products) inspect the prompt and the answer 
 
 - **Admin console bypass:** the human admin can still call Bedrock from the console. An organization would close this with an SCP; it's out of scope for a single-account portfolio project.
 - **Pattern-based detection only:** by design there are no ML or LLM classifiers, so paraphrased injections ("pretend the earlier guidance doesn't apply") or novel jailbreaks can pass. The trade-off buys determinism, auditability and about 3 ms latency.
-- **Indirect injection in documents** is not checked: injection rules run inbound only; egress checks documents for sensitive data, not instructions.
 - **Small homoglyph table:** covers the common Cyrillic letters only (explicit by design).
 - **Usage-plan throttling is best-effort:** a burst of 20 produced 429s, but 10 requests over about 2 s were all accepted. Firmer options: stage throttling, reserved concurrency (after a quota increase) or AWS WAF rate rules.
 - **Public API endpoint in v1:** v2 (section 12 of the spec) adds a private chat app reachable only through AWS Verified Access; the API key path stays for machine clients.
