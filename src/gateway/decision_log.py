@@ -16,6 +16,8 @@ FIELDS = (
     "ts",
     "request_id",
     "stage",
+    "entry",
+    "identity",
     "api_key_id",
     "user",
     "source_ip",
@@ -40,6 +42,17 @@ def stage_summary(verdict) -> dict:
     if verdict is None:
         return dict(SKIPPED)
     return {"action": verdict.action, "rules": verdict.rules, "counts": verdict.counts}
+
+
+def identity_summary(identity) -> dict | None:
+    """User ID and groups for the log; the email is hashed, never stored raw."""
+    if identity is None:
+        return None
+    return {
+        "user_id": identity.user_id,
+        "email_sha256": sha256_hex(identity.email.lower()) if identity.email else None,
+        "groups": list(identity.groups),
+    }
 
 
 def sha256_hex(text: str | None) -> str | None:

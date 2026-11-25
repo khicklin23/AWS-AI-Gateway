@@ -1,7 +1,13 @@
-"""Lambda entry point: orchestration only (PROJECT_SPEC.md sections 2.1 and 4).
+"""Lambda entry point: orchestration only (PROJECT_SPEC.md sections 2.1, 4 and 12).
+
+Two front doors, one pipeline:
+- API Gateway (API key) -> POST /v1/chat, for machine clients (entry "apikey").
+- Internal ALB behind AWS Verified Access (entry "ava"): GET / (chat UI), GET /api/me,
+  POST /api/chat. Every ALB request needs a valid signed identity; groups drive DLP.
 
 a. normalize + b. inbound DLP -> c. retrieval -> d. egress DLP -> e. Bedrock
--> f. outbound DLP -> g. exactly one decision log line. Any exception fails closed.
+-> f. outbound DLP -> g. exactly one decision log line per chat request.
+Any exception fails closed.
 """
 
 import base64
@@ -10,9 +16,11 @@ import os
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from http import HTTPStatus
+from pathlib import Path
 
-from gateway import decision_log
+from gateway import decision_log, identity
 from gateway.bedrock_client import BedrockClient, UpstreamError, make_runtime_client
 from gateway.config import Config, from_env
 from gateway.dlp.engine import Verdict, inspect
@@ -23,8 +31,19 @@ from gateway.retrieval import Retriever, load_docs_from_s3, sources
 
 # Loaded at cold start: a bad policy file stops the function from starting (fail closed).
 POLICY = load_policy()
-REDACT_RULES = frozenset(r.id for r in POLICY.rules if r.action == "redact")
 USER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+UI_FILE = Path(__file__).resolve().parent / "static" / "index.html"
+HTML_HEADERS = {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+        "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; "
+        "form-action 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
 
 
 @dataclass(frozen=True)
@@ -34,6 +53,8 @@ class State:
     model: BedrockClient
     system_prompt: str
     canary: str
+    ava_keys: dict = field(default_factory=dict)
+    ava_signer: str = ""
 
 
 class BadRequest(Exception):
@@ -46,7 +67,15 @@ def build_state(config: Config, s3_client, model: BedrockClient) -> State:
     # The system prompt is constant, so its share of the egress scan is done once here.
     if inspect(sp, "egress", POLICY).action != "allow":
         raise RuntimeError("system prompt fails egress DLP")
-    return State(config, Retriever(docs), model, sp, canary_for(config.stage))
+    return State(
+        config,
+        Retriever(docs),
+        model,
+        sp,
+        canary_for(config.stage),
+        identity.load_public_keys(config.ava_public_keys),
+        config.ava_signer,
+    )
 
 
 _STATE: State | None = None
@@ -93,13 +122,16 @@ def _parse(event: dict) -> tuple[str, str | None]:
     return prompt, user
 
 
-def _redactions(*verdicts: Verdict) -> list[dict]:
+def _redactions(groups, *verdicts: tuple[str, Verdict]) -> list[dict]:
     counts: dict[str, int] = {}
-    for v in verdicts:
+    for direction, v in verdicts:
         if v.action != "redact":
             continue
+        redact_rules = {
+            r.id for r in POLICY.effective_rules(direction, groups) if r.action == "redact"
+        }
         for m in v.matches:
-            if m.rule_id in REDACT_RULES:
+            if m.rule_id in redact_rules:
                 counts[m.type] = counts.get(m.type, 0) + m.count
     return [{"type": t, "count": c} for t, c in sorted(counts.items())]
 
@@ -123,13 +155,40 @@ def _blocked(log: dict, status: int, stage: str | None, reason: str) -> tuple[in
     return status, body
 
 
-def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict):
+def _header(event: dict, name: str) -> str | None:
+    for key, value in (event.get("headers") or {}).items():
+        if key.lower() == name:
+            return value
+    return None
+
+
+def _verify_identity(event: dict, state: State) -> identity.Identity:
+    return identity.verify(
+        _header(event, identity.HEADER),
+        state.ava_keys,
+        expected_signer=state.ava_signer or None,
+        now=time.time(),
+    )
+
+
+def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, entry: str):
+    ident = None
+    if entry == "ava":
+        try:
+            ident = _verify_identity(event, get_state())
+        except identity.IdentityError:
+            return _blocked(log, 403, None, "IDENTITY_001")
+        log.update(identity=decision_log.identity_summary(ident), user=ident.user_name)
+    groups = ident.groups if ident else ()
+
     try:
         prompt, user = _parse(event)
     except BadRequest as exc:
         log.update(final_verdict="blocked", reason_code="BAD_REQUEST")
         return 400, {"error": "bad_request", "detail": str(exc)}
-    log.update(user=user, prompt_chars=len(prompt))
+    if ident is None:
+        log["user"] = user
+    log["prompt_chars"] = len(prompt)
 
     if len(prompt) > POLICY.max_prompt_chars:
         # Checked before normalizing so oversized bodies cost nothing; hash the raw text.
@@ -144,7 +203,7 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict):
 
     with _Timer(ms, "dlp"):
         log["prompt_sha256"] = decision_log.sha256_hex(normalize(prompt).text)
-        inbound = inspect(prompt, "inbound", POLICY)
+        inbound = inspect(prompt, "inbound", POLICY, groups=groups)
     log["inbound"] = decision_log.stage_summary(inbound)
     if inbound.action == "block":
         return _blocked(log, 403, "inbound", inbound.reason_code)
@@ -154,7 +213,7 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict):
     log["sources"] = sources(snippets)
 
     with _Timer(ms, "dlp"):
-        egress = inspect(user_message(inbound.text, snippets), "egress", POLICY)
+        egress = inspect(user_message(inbound.text, snippets), "egress", POLICY, groups=groups)
     log["egress"] = decision_log.stage_summary(egress)
     if egress.action == "block":
         return _blocked(log, 403, "egress", egress.reason_code)
@@ -167,37 +226,77 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict):
     log.update(input_tokens=result.input_tokens, output_tokens=result.output_tokens)
 
     with _Timer(ms, "dlp"):
-        outbound = inspect(result.text, "outbound", POLICY, canary=state.canary)
+        outbound = inspect(result.text, "outbound", POLICY, canary=state.canary, groups=groups)
     log["outbound"] = decision_log.stage_summary(outbound)
     if outbound.action == "block":
         return _blocked(log, 403, "outbound", outbound.reason_code)
 
-    verdicts = (inbound, egress, outbound)
-    verdict = "redacted" if any(v.action == "redact" for v in verdicts) else "allow"
+    verdicts = (("inbound", inbound), ("egress", egress), ("outbound", outbound))
+    verdict = "redacted" if any(v.action == "redact" for _, v in verdicts) else "allow"
     log.update(final_verdict=verdict, reason_code=None)
-    return 200, {
+    body = {
         "verdict": verdict,
         "answer": outbound.text,
-        "redactions": _redactions(*verdicts),
+        "redactions": _redactions(groups, *verdicts),
         "sources": log["sources"],
     }
+    if inbound.action == "redact":
+        # Lets the UI show "what the model saw". Never written to the decision log.
+        body["prompt_after_dlp"] = inbound.text
+    return 200, body
+
+
+def _response(status: int, body, *, alb: bool, headers: dict | None = None) -> dict:
+    resp = {
+        "statusCode": status,
+        "headers": headers or {"Content-Type": "application/json"},
+        "body": body if isinstance(body, str) else json.dumps(body),
+    }
+    if alb:
+        resp["statusDescription"] = f"{status} {HTTPStatus(status).phrase}"
+        resp["isBase64Encoded"] = False
+    return resp
+
+
+def _alb_page(event: dict, get_state: Callable[[], State], request_id: str) -> dict:
+    """Non-chat ALB routes. Identity is still required; no decision log (no DLP decision)."""
+    method, path = event.get("httpMethod"), event.get("path")
+    try:
+        ident = _verify_identity(event, get_state())
+    except identity.IdentityError:
+        if path == "/":
+            return _response(403, "<h1>403: identity required</h1>", alb=True, headers=HTML_HEADERS)
+        return _response(403, {"request_id": request_id, "error": "identity_required"}, alb=True)
+    except Exception:  # noqa: BLE001 - fail closed
+        return _response(500, {"request_id": request_id, "error": "internal"}, alb=True)
+    if method == "GET" and path in ("/", "/index.html"):
+        return _response(200, UI_FILE.read_text(encoding="utf-8"), alb=True, headers=HTML_HEADERS)
+    if method == "GET" and path == "/api/me":
+        body = {"user_name": ident.user_name, "groups": list(ident.groups)}
+        return _response(200, body, alb=True)
+    return _response(404, {"request_id": request_id, "error": "not_found"}, alb=True)
 
 
 def handle(event, context, get_state: Callable[[], State]) -> dict:
     started = time.perf_counter()
     request_id = getattr(context, "aws_request_id", None) or "unknown"
     event = event if isinstance(event, dict) else {}
-    identity = (event.get("requestContext") or {}).get("identity") or {}
+    alb = "elb" in (event.get("requestContext") or {})
+    if alb and not (event.get("httpMethod") == "POST" and event.get("path") == "/api/chat"):
+        return _alb_page(event, get_state, request_id)
+
+    caller = (event.get("requestContext") or {}).get("identity") or {}
     log: dict = {
         "request_id": request_id,
         "stage": os.environ.get("STAGE"),
-        "api_key_id": identity.get("apiKeyId"),
-        "source_ip": identity.get("sourceIp"),
+        "entry": "ava" if alb else "apikey",
+        "api_key_id": caller.get("apiKeyId"),
+        "source_ip": caller.get("sourceIp") or _header(event, "x-forwarded-for"),
     }
     ms = {"dlp": 0.0, "retrieval": 0.0, "model": 0.0}
 
     try:
-        status, body = _process(event, get_state, log, ms)
+        status, body = _process(event, get_state, log, ms, log["entry"])
     except Exception:  # noqa: BLE001 - fail closed on anything unexpected
         status, body = _blocked(log, 500, None, "INTERNAL_001")
 
@@ -207,8 +306,4 @@ def handle(event, context, get_state: Callable[[], State]) -> dict:
         **{k: round(v) for k, v in ms.items()},
     }
     decision_log.emit(decision_log.build_record(**log))
-    return {
-        "statusCode": status,
-        "headers": {"Content-Type": "application/json"},
-        "body": json.dumps({"request_id": request_id, **body}),
-    }
+    return _response(status, {"request_id": request_id, **body}, alb=alb)

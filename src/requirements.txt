@@ -1,1 +1,3 @@
-# No runtime dependencies: boto3 is provided by the Lambda runtime.
+# boto3 is provided by the Lambda runtime.
+# cryptography: ES384 verification of the Verified Access identity header (PROJECT_SPEC.md 12.4).
+cryptography>=43

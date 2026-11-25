@@ -19,6 +19,8 @@ class Config:
     log_level: str
     max_tokens: int
     temperature: float
+    ava_public_keys: str = ""  # JSON {kid: PEM}, pinned at deploy time (12.4)
+    ava_signer: str = ""  # expected Verified Access instance ARN
 
 
 def from_env(env: Mapping[str, str] = os.environ) -> Config:
@@ -48,4 +50,6 @@ def from_env(env: Mapping[str, str] = os.environ) -> Config:
         log_level=env.get("LOG_LEVEL", "INFO"),
         max_tokens=max_tokens,
         temperature=temperature,
+        ava_public_keys=env.get("AVA_PUBLIC_KEYS", ""),
+        ava_signer=env.get("AVA_SIGNER", ""),
     )

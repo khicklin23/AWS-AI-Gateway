@@ -21,6 +21,7 @@ FORBIDDEN = {
     "requests",
     "boto3",
     "botocore",
+    "cryptography",
 }
 CANARY = "AIGW-CANARY-0123456789abcdef"
 
