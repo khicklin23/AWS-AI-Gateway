@@ -136,7 +136,7 @@ def test_finance_ssn_redacted_with_preview():
     status, body, _, model = chat(SSN, "aigw-finance")
     assert body["verdict"] == "redacted"
     assert body["redactions"] == [{"type": "SSN", "count": 1}]
-    assert body["prompt_after_dlp"].count("[REDACTED:SSN]") == 1
+    assert body["prompt_after_dlp"].count("<SSN_1>") == 1
     assert "123-45-6789" not in model.calls[0][1]
 
 

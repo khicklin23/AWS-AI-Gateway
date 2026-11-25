@@ -20,7 +20,7 @@ SEVERITIES = ("low", "medium", "high", "critical")  # ascending
 RULE_TYPES = ("regex", "keyword", "canary", "size")
 FLAGS = {"IGNORECASE": re.IGNORECASE, "MULTILINE": re.MULTILINE, "DOTALL": re.DOTALL}
 
-_TOP_KEYS = {"version", "defaults", "groups", "rules", "group_overrides"}
+_TOP_KEYS = {"version", "defaults", "groups", "rules", "group_overrides", "tokenize", "rehydrate"}
 _DEFAULT_KEYS = {"max_prompt_chars", "on_error"}
 _RULE_REQUIRED = {"id", "name", "type", "directions", "action", "severity"}
 _RULE_OPTIONAL = {"pattern", "keywords", "flags", "validator", "redact_label", "owasp"}
@@ -66,6 +66,15 @@ class Policy:
     groups: tuple[str, ...] = ()
     # ((group, ((rule_id, action), ...)), ...), sorted for determinism.
     group_overrides: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
+    # Redact labels that become reversible placeholders (PROJECT_SPEC.md 13.3).
+    tokenize: tuple[str, ...] = ()
+    # ((group, (label, ...)), ...): labels each group may see restored in answers.
+    rehydrate: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    def rehydrate_labels(self, groups=()) -> frozenset[str]:
+        """Union over the caller's groups; no groups (API key path) -> nothing restored."""
+        allowed = dict(self.rehydrate)
+        return frozenset(label for g in set(groups) if g in allowed for label in allowed[g])
 
     def rules_for(self, direction: str) -> tuple[Rule, ...]:
         return tuple(r for r in self.rules if direction in r.directions)
@@ -206,6 +215,7 @@ def build_policy(data: dict) -> Policy:
         _fail(f"duplicate rule ids {dupes}")
 
     groups = _build_groups(data.get("groups", []))
+    tokenize = _build_tokenize(data.get("tokenize", []), rules)
     return Policy(
         version=1,
         max_prompt_chars=max_chars,
@@ -215,7 +225,40 @@ def build_policy(data: dict) -> Policy:
         group_overrides=_build_overrides(
             data.get("group_overrides", {}), {r.id: r for r in rules}, groups
         ),
+        tokenize=tokenize,
+        rehydrate=_build_rehydrate(data.get("rehydrate", {}), groups, tokenize),
     )
+
+
+# Credentials must stay irreversible even if a label is listed by mistake.
+_NEVER_TOKENIZE = {"AWS_KEY", "AWS_SECRET", "PRIVATE_KEY"}
+
+
+def _build_tokenize(raw, rules: list[Rule]) -> tuple[str, ...]:
+    labels = {r.redact_label for r in rules if r.redact_label}
+    if not isinstance(raw, list) or any(not isinstance(x, str) for x in raw):
+        _fail("tokenize must be a list of redact labels")
+    if unknown := sorted(set(raw) - labels):
+        _fail(f"tokenize: unknown labels {unknown}")
+    if banned := sorted(set(raw) & _NEVER_TOKENIZE):
+        _fail(f"tokenize: credentials can never be reversible {banned}")
+    return tuple(sorted(set(raw)))
+
+
+def _build_rehydrate(raw, groups: tuple[str, ...], tokenize: tuple[str, ...]):
+    if not isinstance(raw, dict):
+        _fail("rehydrate must be an object")
+    out = []
+    for group in sorted(raw):
+        if group not in groups:
+            _fail(f"rehydrate: group {group!r} is not listed in groups")
+        labels = raw[group]
+        if not isinstance(labels, list) or not labels:
+            _fail(f"rehydrate.{group}: must be a non-empty list")
+        if bad := sorted(set(labels) - set(tokenize)):
+            _fail(f"rehydrate.{group}: labels not in tokenize {bad}")
+        out.append((group, tuple(sorted(set(labels)))))
+    return tuple(out)
 
 
 def _build_groups(raw) -> tuple[str, ...]:

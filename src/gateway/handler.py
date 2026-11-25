@@ -27,6 +27,7 @@ from gateway.config import Config, from_env
 from gateway.dlp.engine import Verdict, inspect
 from gateway.dlp.normalize import normalize
 from gateway.dlp.policy import load_policy
+from gateway.dlp.tokens import TokenMap, neutralize
 from gateway.prompts import canary_for, system_prompt, user_message
 from gateway.retrieval import Retriever, load_doc_access, load_docs_from_s3, sources
 
@@ -209,18 +210,27 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, e
 
     with _Timer(ms, "dlp"):
         log["prompt_sha256"] = decision_log.sha256_hex(normalize(prompt).text)
-        inbound = inspect(prompt, "inbound", POLICY, groups=groups)
+        # One placeholder map per request, shared by inbound and egress (PROJECT_SPEC.md 13.3).
+        # Placeholder-shaped text from users and docs is defanged first so it can't be restored.
+        inbound = inspect(neutralize(prompt), "inbound", POLICY, groups=groups, tokens=TokenMap())
     log["inbound"] = decision_log.stage_summary(inbound)
     if inbound.action == "block":
         return _blocked(log, 403, "inbound", inbound.reason_code)
 
     with _Timer(ms, "retrieval"):
         snippets, denied_hits = state.retriever.retrieve(inbound.text, groups)
+        snippets = [(doc, neutralize(text)) for doc, text in snippets]
     # A count only, never doc names, and never in the response (PROJECT_SPEC.md 13.2).
     log.update(sources=sources(snippets), denied_hits=denied_hits)
 
     with _Timer(ms, "dlp"):
-        egress = inspect(user_message(inbound.text, snippets), "egress", POLICY, groups=groups)
+        egress = inspect(
+            user_message(inbound.text, snippets),
+            "egress",
+            POLICY,
+            groups=groups,
+            tokens=inbound.tokens,
+        )
     log["egress"] = decision_log.stage_summary(egress)
     if egress.action == "block":
         return _blocked(log, 403, "egress", egress.reason_code)
@@ -233,6 +243,7 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, e
     log.update(input_tokens=result.input_tokens, output_tokens=result.output_tokens)
 
     with _Timer(ms, "dlp"):
+        # No token map: anything sensitive the model produces itself is redacted for good.
         outbound = inspect(result.text, "outbound", POLICY, canary=state.canary, groups=groups)
     log["outbound"] = decision_log.stage_summary(outbound)
     if outbound.action == "block":

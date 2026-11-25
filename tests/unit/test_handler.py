@@ -106,7 +106,7 @@ def test_inbound_redaction_sent_to_model_redacted(capsys):
     assert body["verdict"] == "redacted"
     assert body["redactions"] == [{"type": "SSN", "count": 1}]
     assert "123-45-6789" not in model.calls[0][1]
-    assert "[REDACTED:SSN]" in model.calls[0][1]
+    assert "<SSN_1>" in model.calls[0][1]
     assert logs[0]["inbound"]["rules"] == ["SSN_001"]
     assert logs[0]["user"] == "alice"
 

@@ -211,5 +211,9 @@
     "aigw-hr": {
       "SSN_001": "alert"
     }
-  }
+  },
+  "tokenize": [
+    "CARD",
+    "SSN"
+  ]
 }
