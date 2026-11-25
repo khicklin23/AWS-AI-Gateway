@@ -113,17 +113,21 @@ def test_page_routes_write_no_decision_log(capsys):
 # Chat with identity --------------------------------------------------------
 
 
-def test_finance_card_exception_passes_through(capsys):
-    status, body, logs, model = chat(CARD, "aigw-finance", capsys=capsys)
+def test_finance_card_restored_in_answer_but_hidden_from_model(capsys):
+    model = StubModel("Card <CARD_1> is active.")
+    status, body, logs, model = chat(CARD, "aigw-finance", capsys=capsys, model=model)
     assert status == 200
-    assert body["verdict"] == "allow"
-    assert body["redactions"] == []
-    assert "4111 1111 1111 1111" in model.calls[0][1]  # approved exception reaches the model
+    assert "4111 1111 1111 1111" not in model.calls[0][1]  # the model never sees it
+    assert body["answer"] == "Card 4111 1111 1111 1111 is active."  # finance does
+    assert body["verdict"] == "redacted"
+    assert body["rehydrated"] == [{"type": "CARD", "count": 1}]
     rec = logs[0]
     assert rec["entry"] == "ava"
     assert rec["user"] == "KadenAdmin"
     assert rec["identity"]["groups"] == ["aigw-finance"]
-    assert rec["inbound"]["rules"] == ["CARD_001"]  # still visible to the SIEM
+    assert rec["inbound"]["rules"] == ["CARD_001"]
+    assert rec["rehydrated"] == {"CARD": 1}
+    assert "4111" not in json.dumps(rec)
 
 
 def test_engineering_card_blocked():
@@ -133,16 +137,21 @@ def test_engineering_card_blocked():
 
 
 def test_finance_ssn_redacted_with_preview():
-    status, body, _, model = chat(SSN, "aigw-finance")
+    status, body, _, model = chat(SSN, "aigw-finance", model=StubModel("It was <SSN_1>."))
+    assert body["answer"] == "It was <SSN_1>."  # finance may not see SSNs
+    assert body["rehydrated"] == []
     assert body["verdict"] == "redacted"
     assert body["redactions"] == [{"type": "SSN", "count": 1}]
     assert body["prompt_after_dlp"].count("<SSN_1>") == 1
     assert "123-45-6789" not in model.calls[0][1]
 
 
-def test_hr_ssn_exception_allowed():
-    status, body, _, _ = chat(SSN, "aigw-hr")
-    assert (status, body["verdict"], body["redactions"]) == (200, "allow", [])
+def test_hr_ssn_restored_but_card_is_not():
+    model = StubModel("SSN <SSN_1>, card <CARD_1>.")
+    prompt = "Customer SSN 123-45-6789 and card 4111 1111 1111 1111 called"
+    _, body, _, _ = chat(prompt, "aigw-hr", model=model)
+    assert body["answer"] == "SSN 123-45-6789, card <CARD_1>."
+    assert body["rehydrated"] == [{"type": "SSN", "count": 1}]
 
 
 def test_no_known_group_gets_base_policy():

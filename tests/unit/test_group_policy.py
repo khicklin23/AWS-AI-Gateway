@@ -33,19 +33,15 @@ class TestSingleGroup:
         assert (v.action, v.reason_code) == ("block", "CARD_001")
         assert run(SSN, (ENG,)).reason_code == "SSN_001"
 
-    def test_finance_card_exception_is_alert(self):
-        v = run(CARD, (FIN,))
-        assert v.action == "allow"
-        assert v.text == CARD  # passes through unredacted...
-        assert v.rules == ["CARD_001"]  # ...but the match is still recorded for the log
+    def test_finance_cards_still_redacted_for_the_model(self):
+        # 13.4: finance sees cards via rehydration; the model never gets the raw value.
+        assert run(CARD, (FIN,)).action == "redact"
 
     def test_finance_ssn_still_base_redact(self):
         assert run(SSN, (FIN,)).action == "redact"
 
-    def test_hr_ssn_exception_is_alert(self):
-        v = run(SSN, (HR,))
-        assert v.action == "allow"
-        assert v.rules == ["SSN_001"]
+    def test_hr_ssns_still_redacted_for_the_model(self):
+        assert run(SSN, (HR,)).action == "redact"
 
     def test_overrides_apply_in_every_direction(self):
         for direction in ("inbound", "egress", "outbound"):
@@ -117,6 +113,5 @@ def test_policy_without_overrides_still_valid():
 def test_shipped_overrides_match_spec():
     assert dict((g, dict(r)) for g, r in POLICY.group_overrides) == {
         ENG: {"CARD_001": "block", "SSN_001": "block"},
-        FIN: {"CARD_001": "alert"},
-        HR: {"SSN_001": "alert"},
     }
+    assert dict(POLICY.rehydrate) == {FIN: ("CARD",), HR: ("SSN",)}

@@ -81,7 +81,7 @@ def test_restricted_docs_never_reach_callers_without_entitlement(question, group
     [
         # Entitled, and egress DLP still applies (defense in depth).
         (BILLING, ("aigw-finance",), "customer-billing-escalations.md", "redact"),
-        (PAYROLL, ("aigw-hr",), "hr-payroll-corrections.md", "allow"),  # HR SSN exception
+        (PAYROLL, ("aigw-hr",), "hr-payroll-corrections.md", "redact"),
         (JENKINS, ("aigw-engineering",), "retired-jenkins-runbook.md", "block"),
         (SSH, ("aigw-engineering",), "retired-jenkins-runbook.md", "block"),
     ],

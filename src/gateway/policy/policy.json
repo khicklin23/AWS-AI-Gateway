@@ -204,16 +204,18 @@
     "aigw-engineering": {
       "CARD_001": "block",
       "SSN_001": "block"
-    },
-    "aigw-finance": {
-      "CARD_001": "alert"
-    },
-    "aigw-hr": {
-      "SSN_001": "alert"
     }
   },
   "tokenize": [
     "CARD",
     "SSN"
-  ]
+  ],
+  "rehydrate": {
+    "aigw-finance": [
+      "CARD"
+    ],
+    "aigw-hr": [
+      "SSN"
+    ]
+  }
 }

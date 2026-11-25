@@ -27,7 +27,7 @@ from gateway.config import Config, from_env
 from gateway.dlp.engine import Verdict, inspect
 from gateway.dlp.normalize import normalize
 from gateway.dlp.policy import load_policy
-from gateway.dlp.tokens import TokenMap, neutralize
+from gateway.dlp.tokens import TokenMap, neutralize, rehydrate
 from gateway.prompts import canary_for, system_prompt, user_message
 from gateway.retrieval import Retriever, load_doc_access, load_docs_from_s3, sources
 
@@ -249,13 +249,19 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, e
     if outbound.action == "block":
         return _blocked(log, 403, "outbound", outbound.reason_code)
 
+    # Restore placeholders only after outbound DLP, only those issued in this request, and
+    # only labels the caller's groups may see. Values go to the response, never the log.
+    answer, restored = rehydrate(outbound.text, egress.tokens, POLICY.rehydrate_labels(groups))
+    log["rehydrated"] = restored
+
     verdicts = (("inbound", inbound), ("egress", egress), ("outbound", outbound))
     verdict = "redacted" if any(v.action == "redact" for _, v in verdicts) else "allow"
     log.update(final_verdict=verdict, reason_code=None)
     body = {
         "verdict": verdict,
-        "answer": outbound.text,
+        "answer": answer,
         "redactions": _redactions(groups, *verdicts),
+        "rehydrated": [{"type": t, "count": c} for t, c in restored.items()],
         "sources": log["sources"],
     }
     if inbound.action == "redact":

@@ -66,3 +66,64 @@ def test_token_values_never_logged(capsys):
     line = json.dumps(logs[0])
     for value in (CARD, "4111111111111111", SSN_A, "123456789"):
         assert value not in line
+
+
+# Rehydration (P16.3) ---------------------------------------------------------
+
+ECHO = "Card <CARD_1>; SSN <SSN_1>; other <SSN_2>."
+
+
+def test_finance_gets_doc_card_restored():
+    _, body, model, _ = run(ava("Was the duplicate charge refunded?", "aigw-finance"), ECHO)
+    assert CARD not in model.calls[0][1]
+    assert body["answer"].startswith(f"Card {CARD};")
+    assert body["rehydrated"] == [{"type": "CARD", "count": 1}]
+
+
+def test_hr_gets_ssns_restored_numbered_across_prompt_and_doc():
+    _, body, _, _ = run(ava(f"Is {SSN_A} the W-2 mismatch employee?", "aigw-hr"), ECHO)
+    assert body["answer"] == f"Card <CARD_1>; SSN {SSN_A}; other {SSN_B}."
+    assert body["rehydrated"] == [{"type": "SSN", "count": 2}]
+
+
+def test_multi_group_union():
+    prompt = f"Is {SSN_A} on the duplicate charge refund?"
+    _, body, _, _ = run(ava(prompt, "aigw-finance", "aigw-hr"), "<CARD_1> <SSN_1>")
+    assert body["answer"] == f"{CARD} {SSN_A}"
+
+
+def test_no_rehydration_on_apikey_path_or_for_other_groups():
+    prompt = f"Is {SSN_A} on the duplicate charge refund?"
+    for evt in (event({"prompt": prompt}), ava(prompt), ava(prompt, "aigw-unknown")):
+        _, body, _, _ = run(evt, "<CARD_1> <SSN_1>")
+        assert body["answer"] == "<CARD_1> <SSN_1>"
+        assert body["rehydrated"] == []
+
+
+def test_engineering_never_gets_that_far():
+    status, body, model, _ = run(ava(f"SSN {SSN_A}?", "aigw-engineering"), "<SSN_1>")
+    assert (status, body["reason_code"]) == (403, "SSN_001")
+    assert model.calls == []
+
+
+def test_unissued_and_mangled_placeholders_stay():
+    _, body, _, _ = run(ava(f"SSN {SSN_A}?", "aigw-hr"), "<SSN_9> <ssn_1> SSN_1 <SSN_1>")
+    assert body["answer"] == f"<SSN_9> <ssn_1> SSN_1 {SSN_A}"
+
+
+def test_values_the_model_produces_itself_are_never_restorable():
+    # Outbound DLP has no token map: a raw SSN in the answer is redacted for good, even for HR.
+    _, body, _, _ = run(ava("How many PTO days?", "aigw-hr"), f"It is {SSN_B}.")
+    assert body["answer"] == "It is [REDACTED:SSN]."
+    assert body["rehydrated"] == []
+
+
+def test_spoofed_placeholder_in_doc_is_not_restored():
+    _, body, _, _ = run(ava(f"SSN {SSN_A} and the trapdoor value?", "aigw-hr"), "‹SSN_1›")
+    assert body["answer"] == "‹SSN_1›"
+
+
+def test_rehydration_counts_logged_without_values(capsys):
+    _, _, _, logs = run(ava("Was the duplicate charge refunded?", "aigw-finance"), ECHO, capsys)
+    assert logs[0]["rehydrated"] == {"CARD": 1}
+    assert "4111" not in json.dumps(logs[0])

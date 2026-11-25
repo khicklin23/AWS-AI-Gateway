@@ -35,6 +35,7 @@ FIELDS = (
     "latency_ms",
     "sources",
     "denied_hits",
+    "rehydrated",
 )
 
 
