@@ -115,7 +115,9 @@ def main() -> int:
     splunk = Splunk(env["SPLUNK_PASSWORD"])
     wait_until_up(splunk)
 
-    print("index:", splunk.upsert("/services/data/indexes", INDEX, {}))
+    # Match the CloudWatch retention (30 days) and cap disk use on the laptop.
+    index_settings = {"frozenTimePeriodInSecs": str(30 * 86400), "maxTotalDataSizeMB": "2048"}
+    print("index:", splunk.upsert("/services/data/indexes", INDEX, index_settings))
     print(
         "sourcetype:",
         splunk.upsert(

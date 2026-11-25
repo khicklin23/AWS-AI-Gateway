@@ -1,6 +1,6 @@
 <dashboard version="1.1" theme="dark">
   <label>Secure AI Gateway</label>
-  <description>Inline DLP decisions from /aigw/*/decisions (metadata only: no prompt or response text).</description>
+  <description>Inline DLP decisions from /aigw/*/decisions: verdicts, identity, entitlements and tokenization (metadata only: no prompt, response or matched values).</description>
   <fieldset submitButton="false">
     <input type="time" token="t">
       <label>Time range</label>
@@ -14,6 +14,59 @@
       <default>*</default>
     </input>
   </fieldset>
+  <row>
+    <panel>
+      <title>Requests</title>
+      <single>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | stats count]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Blocked</title>
+      <single>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | stats count(eval(final_verdict="blocked")) AS b, count AS n | eval rate=if(n>0, round(100*b/n, 1), 0) | fields rate]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="unit">%</option>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <title>SSNs / cards hidden from the model</title>
+      <single>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | eval m=mvappend('inbound.counts.SSN', 'inbound.counts.CARD', 'egress.counts.SSN', 'egress.counts.CARD') | stats sum(m) AS hidden | fillnull value=0 hidden]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Values restored to authorized groups</title>
+      <single>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | eval r=mvappend('rehydrated.CARD', 'rehydrated.SSN') | stats count AS n, sum(r) AS restored | fillnull value=0 restored | fields restored]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Restricted paragraphs withheld</title>
+      <single>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | stats sum(denied_hits) AS withheld | fillnull value=0 withheld]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+  </row>
   <row>
     <panel>
       <title>Requests over time by verdict</title>
@@ -77,6 +130,62 @@
         </search>
         <option name="charting.chart">line</option>
       </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Where blocks happened</title>
+      <chart>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ final_verdict=blocked | eval caught_at=case('outbound.action'="block", "outbound (answer)", 'egress.action'="block" AND match(reason_code, "^INJ_"), "egress (poisoned document)", 'egress.action'="block", "egress (document data)", 'inbound.action'="block", "inbound (prompt)", true(), "gateway (" . reason_code . ")") | stats count by caught_at | sort - count]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="charting.chart">pie</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Front door: Verified Access vs API key</title>
+      <chart>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | eval entry=coalesce(entry, "apikey") | timechart count by entry]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>DLP outcome by group (identity-aware, Verified Access path)</title>
+      <chart>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ | eval group=coalesce('identity.groups{}', "(no identity: API key)") | mvexpand group | chart count over group by final_verdict]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="charting.chart">bar</option>
+        <option name="charting.chart.stackMode">stacked</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Values restored by group and type</title>
+      <table>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ rehydrated.* =* | eval group=mvjoin('identity.groups{}', ", ") | stats sum(rehydrated.CARD) AS cards, sum(rehydrated.SSN) AS ssns by user, group | fillnull value=0 cards ssns]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>D7: Probing for restricted documents (3+ requests with withheld hits per hour)</title>
+      <table>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ denied_hits>0 | eval who=coalesce('identity.user_id', user, api_key_id, "-"), groups=mvjoin('identity.groups{}', ",") | fillnull value="-" groups | bin _time span=1h | stats count AS requests, sum(denied_hits) AS withheld, values(entry) AS entry by _time, who, groups | where requests >= 3 | sort - withheld]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+      </table>
     </panel>
   </row>
 </dashboard>
