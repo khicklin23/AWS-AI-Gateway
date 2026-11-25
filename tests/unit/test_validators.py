@@ -29,7 +29,8 @@ class TestSSN:
 
 class TestLuhn:
     @pytest.mark.parametrize(
-        "value", ["4111 1111 1111 1111", "5555-5555-5555-4444", "378282246310005", "4111111111111111"]
+        "value",
+        ["4111 1111 1111 1111", "5555-5555-5555-4444", "378282246310005", "4111111111111111"],
     )
     def test_valid(self, value):
         assert luhn(value)
@@ -52,7 +53,8 @@ class TestLuhn:
 
 class TestNANP:
     @pytest.mark.parametrize(
-        "value", ["(314) 555-0142", "314-555-0142", "314.555.0142", "+1 314 555 0142", "13145550142"]
+        "value",
+        ["(314) 555-0142", "314-555-0142", "314.555.0142", "+1 314 555 0142", "13145550142"],
     )
     def test_valid(self, value):
         assert nanp(value)
