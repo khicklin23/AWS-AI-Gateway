@@ -12,6 +12,7 @@ samconfig.local.toml
 # Secrets: never commit
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 splunk/.env
