@@ -6,7 +6,8 @@ STACK   := aigw-$(STAGE)
 VENV    := .venv/bin
 AWS     := aws --profile $(PROFILE) --region $(REGION)
 
-.PHONY: help hooks test lint validate build deploy-dev eval logs teardown-dev
+.PHONY: help hooks test lint validate build deploy-dev eval logs teardown-dev \
+	splunk-up splunk-down splunk-setup forward
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1
@@ -46,3 +47,17 @@ teardown-dev:
 	  --query "Stacks[0].Outputs[?OutputKey=='DocsBucketName'].OutputValue" --output text 2>/dev/null); \
 	if [ -n "$$BUCKET" ] && [ "$$BUCKET" != "None" ]; then $(AWS) s3 rm s3://$$BUCKET --recursive; fi
 	sam delete --stack-name aigw-dev --no-prompts --profile $(PROFILE) --region $(REGION)
+
+# ---- Splunk (local, Docker) ----
+splunk-up:
+	cd splunk && docker compose --env-file .env up -d
+
+splunk-down:
+	cd splunk && docker compose --env-file .env down
+
+splunk-setup:
+	$(VENV)/python scripts/splunk_setup.py
+
+# Polls CloudWatch every 30 s and forwards new decision logs to Splunk HEC (Ctrl+C to stop).
+forward:
+	$(VENV)/python scripts/splunk_forwarder.py --stage $(STAGE)
