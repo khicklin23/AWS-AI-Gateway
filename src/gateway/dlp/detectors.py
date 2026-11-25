@@ -9,6 +9,19 @@ from gateway.dlp.validators import VALIDATORS
 Span = tuple[int, int]
 
 
+def _shorter_valid(rule: Rule, check, text: str, start: int, end: int) -> Span | None:
+    """Retry a failed greedy candidate with shorter ends at real word boundaries.
+
+    Catches a valid card followed by more digits, e.g. "4111 1111 1111 1111 123".
+    """
+    for cut in range(end - 1, start, -1):
+        if text[cut - 1].isalnum() and not text[cut].isalnum():
+            m = rule.regex.match(text, start, cut)
+            if m and m.end() == cut and check(m.group(0)):
+                return m.span()
+    return None
+
+
 def _regex_spans(rule: Rule, text: str) -> list[Span]:
     check = VALIDATORS[rule.validator] if rule.validator else None
     spans: list[Span] = []
@@ -18,8 +31,11 @@ def _regex_spans(rule: Rule, text: str) -> list[Span]:
             pos = m.end() + 1
             continue
         if check is None or check(m.group(0)):
-            spans.append((m.start(), m.end()))
+            spans.append(m.span())
             pos = m.end()
+        elif hit := _shorter_valid(rule, check, text, m.start(), m.end()):
+            spans.append(hit)
+            pos = hit[1]
         else:
             # A greedy candidate that fails validation may hide a real hit that
             # starts later inside it (e.g. "12 4111 1111 1111 1111"), so step by one.
