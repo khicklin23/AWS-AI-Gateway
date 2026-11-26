@@ -11,12 +11,12 @@ Parameters:
     AllowedValues: [dev, prod]
   DomainName:
     Type: String
-    Default: aigwdemo.com
+    Default: kadens-projects.com
   HostedZoneId:
     Type: AWS::Route53::HostedZone::Id
   SubDomain:
     Type: String
-    Default: chat
+    Default: aigw-demo
   RequireVerifiedEmail:
     Type: String
     AllowedValues: ["true", "false"]

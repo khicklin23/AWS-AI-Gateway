@@ -5,7 +5,8 @@ REGION  ?= us-east-2
 STACK   := aigw-$(STAGE)
 VENV    := .venv/bin
 AWS     := aws --profile $(PROFILE) --region $(REGION)
-DOMAIN  ?= aigwdemo.com
+DOMAIN  ?= kadens-projects.com
+SUBDOMAIN ?= aigw-demo
 ACCESS_STACK := aigw-$(STAGE)-access
 
 .PHONY: help hooks test lint validate build deploy-dev eval logs teardown-dev \
@@ -117,11 +118,11 @@ access-up:
 	$(AWS) cloudformation deploy --stack-name $(ACCESS_STACK) --template-file infra/access.yaml \
 	  --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
 	  --tags Project=secure-ai-gateway Stage=$(STAGE) Owner=kaden \
-	  --parameter-overrides Stage=$(STAGE) DomainName=$(DOMAIN) \
+	  --parameter-overrides Stage=$(STAGE) DomainName=$(DOMAIN) SubDomain=$(SUBDOMAIN) \
 	    HostedZoneId=$$($(AWS) route53 list-hosted-zones-by-name --dns-name $(DOMAIN) \
 	      --query 'HostedZones[0].Id' --output text | sed 's|/hostedzone/||')
 	$(MAKE) access-config
-	@echo "Open https://chat.$(DOMAIN). First sign-in after a key rotation returns 403: run make access-keys and retry."
+	@echo "Open https://$(SUBDOMAIN).$(DOMAIN). First sign-in after a key rotation returns 403: run make access-keys and retry."
 	@echo "REMINDER: make access-down when finished."
 
 access-config access-keys:
