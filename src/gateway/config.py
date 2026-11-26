@@ -18,7 +18,7 @@ class Config:
     region: str
     log_level: str
     max_tokens: int
-    temperature: float
+    temperature: float | None  # None: omit it (some models reject the field)
     ava_public_keys: str = ""  # JSON {kid: PEM}, pinned at deploy time (12.4)
     ava_signer: str = ""  # expected Verified Access instance ARN
     identity_store_id: str = ""  # Identity Center directory for group lookups (12.4)
@@ -37,10 +37,11 @@ def from_env(env: Mapping[str, str] = os.environ) -> Config:
         raise ConfigError("STAGE must be dev or prod")
     try:
         max_tokens = int(env.get("MAX_TOKENS", "512"))
-        temperature = float(env.get("TEMPERATURE", "0.2"))
+        raw_temp = env.get("TEMPERATURE", "").strip()
+        temperature = float(raw_temp) if raw_temp else None
     except ValueError as exc:
         raise ConfigError("MAX_TOKENS / TEMPERATURE must be numbers") from exc
-    if not 1 <= max_tokens <= 4096 or not 0.0 <= temperature <= 1.0:
+    if not 1 <= max_tokens <= 4096 or (temperature is not None and not 0.0 <= temperature <= 1.0):
         raise ConfigError("MAX_TOKENS or TEMPERATURE out of range")
 
     return Config(

@@ -33,19 +33,22 @@ def make_runtime_client(region: str):
 
 
 class BedrockClient:
-    def __init__(self, client, model_id: str, max_tokens: int, temperature: float):
+    def __init__(self, client, model_id: str, max_tokens: int, temperature: float | None):
         self._client = client
         self.model_id = model_id
         self.max_tokens = max_tokens
         self.temperature = temperature
 
     def converse(self, system: str, user_text: str) -> ModelResult:
+        inference = {"maxTokens": self.max_tokens}
+        if self.temperature is not None:
+            inference["temperature"] = self.temperature
         try:
             resp = self._client.converse(
                 modelId=self.model_id,
                 system=[{"text": system}],
                 messages=[{"role": "user", "content": [{"text": user_text}]}],
-                inferenceConfig={"maxTokens": self.max_tokens, "temperature": self.temperature},
+                inferenceConfig=inference,
             )
         except (ClientError, BotoCoreError) as exc:
             # BotoCoreError covers ReadTimeoutError, ConnectTimeoutError and

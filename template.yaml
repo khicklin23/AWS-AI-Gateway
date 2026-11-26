@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
-  Secure AI Gateway - inline deterministic DLP in front of Qwen3 on Amazon Bedrock.
+  Secure AI Gateway - inline deterministic DLP in front of Kimi K3 on Amazon Bedrock.
   Private VPC (no NAT, no IGW), S3 gateway + bedrock-runtime interface endpoints,
   REST API with API key and usage plan. See PROJECT_SPEC.md.
 
@@ -11,8 +11,15 @@ Parameters:
     AllowedValues: [dev, prod]
   ModelId:
     Type: String
-    Default: qwen.qwen3-next-80b-a3b
-    Description: Bedrock model ID (verified ON_DEMAND in the region via list-foundation-models).
+    Default: us.moonshotai.kimi-k3
+    Description: >-
+      Bedrock US cross-region inference profile ID (list-inference-profiles). Requests enter
+      through the private endpoint in this region; Bedrock may serve them in us-east-1,
+      us-east-2 or us-west-2, so IAM and the endpoint policy allow the model in all three.
+  ModelFoundationId:
+    Type: String
+    Default: moonshotai.kimi-k3
+    Description: The foundation model behind ModelId (the profile ID without its "us." prefix).
   AzCount:
     Type: Number
     AllowedValues: [1, 2]
@@ -210,7 +217,11 @@ Resources:
             Action:
               - bedrock:InvokeModel
               - bedrock:InvokeModelWithResponseStream
-            Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelId}"
+            Resource:
+              - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}"
+              - !Sub "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/${ModelFoundationId}"
+              - !Sub "arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/${ModelFoundationId}"
+              - !Sub "arn:${AWS::Partition}:bedrock:us-west-2::foundation-model/${ModelFoundationId}"
             Condition:
               ArnEquals:
                 aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aigw-${Stage}-gateway"
@@ -310,7 +321,11 @@ Resources:
               - Sid: InvokeApprovedModel
                 Effect: Allow
                 Action: bedrock:InvokeModel
-                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelId}"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}"
+                  - !Sub "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/${ModelFoundationId}"
+                  - !Sub "arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/${ModelFoundationId}"
+                  - !Sub "arn:${AWS::Partition}:bedrock:us-west-2::foundation-model/${ModelFoundationId}"
                 Condition: !If
                   - SourceVpceEnforced
                   - StringEquals:
@@ -358,8 +373,8 @@ Resources:
           DOCS_BUCKET: !Ref DocsBucket
           DOCS_PREFIX: docs/
           LOG_LEVEL: INFO
-          MAX_TOKENS: "512"
-          TEMPERATURE: "0.2"
+          MAX_TOKENS: "2048"  # Kimi K3 reasons first, and its reasoning counts toward this cap
+          TEMPERATURE: ""  # unset: Kimi K3 rejects the temperature field
           AVA_PUBLIC_KEYS: !Ref AvaPublicKeys
           AVA_SIGNER: !Ref AvaSigner
           IDENTITY_STORE_ID: !Ref IdentityStoreId

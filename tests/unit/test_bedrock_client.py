@@ -47,6 +47,13 @@ def test_request_shape():
     assert call["inferenceConfig"] == {"maxTokens": 512, "temperature": 0.2}
 
 
+def test_temperature_omitted_when_unset():
+    # Some models (e.g. Kimi K3) reject the temperature field outright.
+    stub = StubRuntime(ok_response())
+    BedrockClient(stub, MODEL, max_tokens=2048, temperature=None).converse("s", "u")
+    assert stub.calls[0]["inferenceConfig"] == {"maxTokens": 2048}
+
+
 def test_reasoning_blocks_ignored():
     resp = ok_response()
     resp["output"]["message"]["content"] = [

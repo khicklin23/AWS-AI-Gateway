@@ -17,7 +17,7 @@ resolve_s3 = true
 s3_prefix = "aigw-dev"
 capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
 confirm_changeset = true
-parameter_overrides = "Stage=dev ModelId=qwen.qwen3-next-80b-a3b AzCount=1 S3PrefixListId=pl-7ba54012"
+parameter_overrides = "Stage=dev ModelId=us.moonshotai.kimi-k3 ModelFoundationId=moonshotai.kimi-k3 AzCount=1 S3PrefixListId=pl-7ba54012"
 tags = "Project=secure-ai-gateway Stage=dev Owner=kaden ManagedBy=sam"
 
 [prod.global.parameters]
@@ -32,5 +32,5 @@ resolve_s3 = true
 s3_prefix = "aigw-prod"
 capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
 confirm_changeset = false
-parameter_overrides = "Stage=prod ModelId=qwen.qwen3-next-80b-a3b AzCount=2 S3PrefixListId=pl-7ba54012"
+parameter_overrides = "Stage=prod ModelId=us.moonshotai.kimi-k3 ModelFoundationId=moonshotai.kimi-k3 AzCount=2 S3PrefixListId=pl-7ba54012"
 tags = "Project=secure-ai-gateway Stage=prod Owner=kaden ManagedBy=sam"
