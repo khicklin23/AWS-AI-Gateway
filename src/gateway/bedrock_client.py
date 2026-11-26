@@ -1,4 +1,4 @@
-"""Thin wrapper around bedrock-runtime Converse (PROJECT_SPEC.md section 6.4).
+"""Thin wrapper around bedrock-runtime Converse.
 
 Every failure becomes UpstreamError, which the handler maps to 502 UPSTREAM_001.
 """

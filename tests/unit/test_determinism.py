@@ -1,4 +1,4 @@
-"""Determinism guarantees for the DLP engine (PROJECT_SPEC.md section 5.8)."""
+"""Determinism guarantees for the DLP engine."""
 
 import ast
 from pathlib import Path

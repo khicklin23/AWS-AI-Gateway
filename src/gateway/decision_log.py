@@ -1,4 +1,4 @@
-"""One structured JSON decision line per request (PROJECT_SPEC.md section 6.6).
+"""One structured JSON decision line per request.
 
 Metadata only: never the prompt, the response, matched values or API key secrets.
 """

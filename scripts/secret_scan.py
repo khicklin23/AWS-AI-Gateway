@@ -4,8 +4,7 @@
 Default mode scans lines added in the staged diff (used by the pre-commit hook).
 `--all` scans every tracked file (used by `make lint` and CI).
 
-Files under tests/ and PROJECT_SPEC.md are skipped: they intentionally hold the
-documented example values from PROJECT_SPEC.md section 7.4.
+Files under tests/ are skipped: they intentionally hold documented example values.
 """
 
 import re
@@ -19,11 +18,11 @@ PATTERNS = {
     "api-key-value": re.compile(r"x-api-key[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9]{20,}", re.IGNORECASE),
 }
 
-# Public AWS documentation example values (PROJECT_SPEC.md 7.4): safe anywhere.
+# Public AWS documentation example values: safe anywhere.
 DOC_EXAMPLES = {"AKIAIOSFODNN7EXAMPLE"}
 
 ALLOWED_PREFIXES = ("tests/",)
-ALLOWED_FILES = {"PROJECT_SPEC.md", "scripts/secret_scan.py"}
+ALLOWED_FILES = {"scripts/secret_scan.py"}
 
 
 def _git(*args: str) -> str:

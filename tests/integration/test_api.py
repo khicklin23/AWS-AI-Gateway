@@ -1,4 +1,4 @@
-"""Integration tests against a deployed stage (PROJECT_SPEC.md P6.7).
+"""Integration tests against a deployed stage.
 
 Needs AIGW_API_URL and AIGW_API_KEY (env or the git-ignored .env).
 Run: pytest tests/integration            (all)

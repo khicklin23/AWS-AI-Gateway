@@ -1,4 +1,4 @@
-"""Tokenization and rehydration through the handler (PROJECT_SPEC.md 13.3, P16.2-P16.3)."""
+"""Tokenization and rehydration through the handler."""
 
 import json
 from types import SimpleNamespace

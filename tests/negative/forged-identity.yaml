@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  TEMPORARY negative test for PROJECT_SPEC.md P14.5 (deploy, invoke, delete).
+  TEMPORARY negative test, forged-identity proof (deploy, invoke, delete).
   Outsider: own SG with allow-all egress; must not be able to open TCP 443 to the internal ALB.
   Insider: placed in the Verified Access endpoint SG (the only SG the ALB admits), standing in
   for a compromised workload; it can reach the ALB but every forged identity must get 403.

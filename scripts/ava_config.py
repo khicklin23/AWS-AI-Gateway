@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Point the gateway Lambda at the Verified Access stack (PROJECT_SPEC.md 12.4, P14.6).
+"""Point the gateway Lambda at the Verified Access stack.
 
 Sets four parameters on the main stack (aigw-<stage>) without changing its template:
   AvaSigner        <- aigw-<stage>-access output InstanceArn

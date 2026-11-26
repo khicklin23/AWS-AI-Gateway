@@ -1,4 +1,4 @@
-"""Reversible tokenization (PROJECT_SPEC.md 13.3, P16.2)."""
+"""Reversible tokenization."""
 
 import pytest
 

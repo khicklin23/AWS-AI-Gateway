@@ -1,4 +1,4 @@
-"""Evasion attempts the normalizer must defeat (PROJECT_SPEC.md P3.7)."""
+"""Evasion attempts the normalizer must defeat."""
 
 import pytest
 

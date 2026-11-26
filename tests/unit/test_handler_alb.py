@@ -1,4 +1,4 @@
-"""ALB / Verified Access entry point (PROJECT_SPEC.md P13.2, P13.3)."""
+"""ALB / Verified Access entry point."""
 
 import json
 from types import SimpleNamespace

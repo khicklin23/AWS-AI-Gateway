@@ -1,4 +1,4 @@
-"""Verify the AWS Verified Access identity header (PROJECT_SPEC.md 12.4, option B).
+"""Verify the AWS Verified Access identity header.
 
 Verified Access sends a signed JWT (ES384) in `x-amzn-ava-user-context`. The Lambda has
 no internet access, so the public keys are pinned at deploy time (AVA_PUBLIC_KEYS, a JSON

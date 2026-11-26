@@ -1,6 +1,6 @@
 # Acme Corp Billing Escalations Log (Q3)
 
-> SYNTHETIC test data for the Secure AI Gateway DLP demo. Every identifier below is a documented test value (PROJECT_SPEC.md 7.4). Acme Corp is fictional.
+> SYNTHETIC test data for the Secure AI Gateway DLP demo. Every identifier below is a documented test value. Acme Corp is fictional.
 
 ## Escalation BE-1042: duplicate charge dispute
 

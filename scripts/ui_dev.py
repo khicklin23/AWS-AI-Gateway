@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview the chat UI locally against a deployed stage (PROJECT_SPEC.md P13.4).
+"""Preview the chat UI locally against a deployed stage.
 
 Serves src/gateway/static/index.html on http://127.0.0.1:8787 and proxies /api/chat to
 the API Gateway path with the key from .env (the key never reaches the browser).

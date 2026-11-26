@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure local Splunk for the gateway (PROJECT_SPEC.md P8.3, P8.5, P8.6). Idempotent.
+"""Configure local Splunk for the gateway. Idempotent.
 
 Creates index `aigw`, sourcetypes `aigw:decision` and `aigw:ava` (KV_MODE=json), an HEC token
 limited to that index, the D1-D7 saved searches from splunk/detections.spl, and the

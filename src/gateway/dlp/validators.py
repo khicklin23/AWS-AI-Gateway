@@ -1,4 +1,4 @@
-"""Checksum and range validators for candidate matches (PROJECT_SPEC.md section 5.5).
+"""Checksum and range validators for candidate matches.
 
 Each validator takes the matched text and returns True if it is a real hit.
 Pure functions: no I/O, no state.

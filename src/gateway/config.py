@@ -1,4 +1,4 @@
-"""Environment variable parsing (PROJECT_SPEC.md section 6.2)."""
+"""Environment variable parsing."""
 
 import os
 from collections.abc import Mapping

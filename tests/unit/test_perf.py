@@ -1,4 +1,4 @@
-"""Engine speed (PROJECT_SPEC.md P3.9). Target: < 10 ms average for 4000 chars.
+"""Engine speed. Target: < 10 ms average for 4000 chars.
 
 Thresholds are generous so a slow CI runner doesn't flake; the target is printed.
 """

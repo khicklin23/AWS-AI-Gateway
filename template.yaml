@@ -3,7 +3,7 @@ Transform: AWS::Serverless-2016-10-31
 Description: >-
   Secure AI Gateway - inline deterministic DLP in front of Qwen3 on Amazon Bedrock.
   Private VPC (no NAT, no IGW), S3 gateway + bedrock-runtime interface endpoints,
-  REST API with API key and usage plan. See PROJECT_SPEC.md.
+  REST API with API key and usage plan.
 
 Parameters:
   Stage:
@@ -34,9 +34,9 @@ Parameters:
     AllowedValues: ["true", "false"]
     Default: "false"
     Description: >-
-      Layer 4 (PROJECT_SPEC.md 2.3): only allow the role's Bedrock calls through the
+      Layer 4: only allow the role's Bedrock calls through the
       bedrock-runtime endpoint (aws:SourceVpce condition).
-  # v2 Verified Access settings (PROJECT_SPEC.md 12.4). Set by scripts/ava_config.py
+  # v2 Verified Access settings. Set by scripts/ava_config.py
   # (make access-config) after the access stack is up; "" = ALB requests get 403.
   AvaPublicKeys:
     Type: String

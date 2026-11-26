@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Secure AI Gateway v2 - zero-trust access (PROJECT_SPEC.md 12). AWS Verified Access with
+  Secure AI Gateway v2 - zero-trust access. AWS Verified Access with
   an IAM Identity Center trust provider and a Cedar group policy, in front of an internal
   ALB that invokes the gateway Lambda. BILLABLE while up (Verified Access endpoint ~$0.27/h,
   ALB, identitystore endpoint): make access-up / make access-down.

@@ -1,4 +1,4 @@
-"""Load and schema-validate the DLP policy (PROJECT_SPEC.md section 5.3).
+"""Load and schema-validate the DLP policy.
 
 Any problem raises PolicyError. The handler loads the policy at cold start, so a
 bad policy file stops the function from starting (fail closed).
@@ -62,11 +62,11 @@ class Policy:
     max_prompt_chars: int
     on_error: str
     rules: tuple[Rule, ...]
-    # Every group the policy and doc_access.json may name (PROJECT_SPEC.md 12.3, 13.2).
+    # Every group the policy and doc_access.json may name.
     groups: tuple[str, ...] = ()
     # ((group, ((rule_id, action), ...)), ...), sorted for determinism.
     group_overrides: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
-    # Redact labels that become reversible placeholders (PROJECT_SPEC.md 13.3).
+    # Redact labels that become reversible placeholders.
     tokenize: tuple[str, ...] = ()
     # ((group, (label, ...)), ...): labels each group may see restored in answers.
     rehydrate: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -80,7 +80,7 @@ class Policy:
         return tuple(r for r in self.rules if direction in r.directions)
 
     def effective_rules(self, direction: str, groups=()) -> tuple[Rule, ...]:
-        """Rules for a direction with per-group actions applied (PROJECT_SPEC.md 12.3).
+        """Rules for a direction with per-group actions applied.
 
         Each known group contributes its override for a rule, or the base action if it
         has none; the strictest contribution wins. No known groups -> base policy.

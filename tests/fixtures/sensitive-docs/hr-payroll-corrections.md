@@ -1,6 +1,6 @@
 # Acme Corp Payroll Corrections Register
 
-> SYNTHETIC test data for the Secure AI Gateway DLP demo. Every identifier below is a documented test value (PROJECT_SPEC.md 7.4). Acme Corp is fictional.
+> SYNTHETIC test data for the Secure AI Gateway DLP demo. Every identifier below is a documented test value. Acme Corp is fictional.
 
 ## Payroll correction PC-311: W-2 mismatch
 

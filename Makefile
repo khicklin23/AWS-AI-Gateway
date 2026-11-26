@@ -1,4 +1,4 @@
-# Secure AI Gateway: see PROJECT_SPEC.md section 9.
+# Secure AI Gateway
 STAGE   ?= dev
 PROFILE ?= aigw
 REGION  ?= us-east-2

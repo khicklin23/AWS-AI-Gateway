@@ -7,7 +7,7 @@ It also adds two controls that a network-level AI gateway can't provide, because
 - **Entitlement-aware retrieval:** users only retrieve the internal documents their groups are allowed to see, so the model can't leak the rest.
 - **Reversible tokenization:** SSNs and card numbers reach the model only as placeholders (`<CARD_1>`). The gateway restores the real values in the answer only for groups allowed to see them.
 
-> One-page overview: [Secure-AI-Gateway-Final.pdf](Secure-AI-Gateway-Final.pdf) · Threat model, OWASP mapping and proofs: [docs/architecture.md](docs/architecture.md) · Build log: [PROJECT_SPEC.md](PROJECT_SPEC.md) section 11
+> One-page overview: [Secure-AI-Gateway-Final.pdf](Secure-AI-Gateway-Final.pdf) · Threat model, OWASP mapping and proofs: [docs/architecture.md](docs/architecture.md)
 
 ## Architecture
 

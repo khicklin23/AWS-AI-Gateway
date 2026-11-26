@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CloudWatch Logs -> Splunk HEC poller (PROJECT_SPEC.md section 6.7, Option B).
+"""CloudWatch Logs -> Splunk HEC poller.
 
 Reads decision records from /aigw/<stage>/decisions and Verified Access access logs
 (OCSF) from /aigw/<stage>/verified-access with the local AWS SSO profile, and posts

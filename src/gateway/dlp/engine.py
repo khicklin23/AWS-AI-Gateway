@@ -1,4 +1,4 @@
-"""inspect(text, direction, policy) -> Verdict (PROJECT_SPEC.md sections 5.1 and 5.6).
+"""inspect(text, direction, policy) -> Verdict.
 
 Deterministic: no I/O, no randomness, no clock. Same input + same policy => same Verdict.
 """

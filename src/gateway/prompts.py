@@ -1,4 +1,4 @@
-"""System prompt, canary token and user-message assembly (PROJECT_SPEC.md section 5.7)."""
+"""System prompt, canary token and user-message assembly."""
 
 import hashlib
 

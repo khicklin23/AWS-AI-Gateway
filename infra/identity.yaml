@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Secure AI Gateway v2 - IAM Identity Center groups that drive Verified Access (Cedar)
-  and per-group DLP (PROJECT_SPEC.md 12.3). Deployed once as stack aigw-identity. Free.
+  and per-group DLP. Deployed once as stack aigw-identity. Free.
 
 Parameters:
   IdentityStoreId:

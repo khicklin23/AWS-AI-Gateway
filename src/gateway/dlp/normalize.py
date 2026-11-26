@@ -1,4 +1,4 @@
-"""Text normalization before detection (PROJECT_SPEC.md section 5.2).
+"""Text normalization before detection.
 
 Detection runs on the normalized text; redaction runs on the original text.
 `Normalized.to_original()` maps a span of the normalized text back to the

@@ -1,4 +1,4 @@
-# Local Splunk for the Secure AI Gateway (PROJECT_SPEC.md section 6.7).
+# Local Splunk for the Secure AI Gateway.
 # Start:  docker compose --env-file .env up -d     (from this folder)
 # Then:   python scripts/splunk_setup.py           (index, sourcetype, HEC, searches, dashboard)
 # Ports are bound to 127.0.0.1 only.

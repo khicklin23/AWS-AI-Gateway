@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  TEMPORARY negative test for PROJECT_SPEC.md P9.1 (deploy, invoke, delete).
+  TEMPORARY negative test, no-bypass proof (deploy, invoke, delete).
   Two probe Lambdas in the gateway's private subnet, with no Bedrock permissions:
   NoAccess (own SG, allow-all egress) and Control (the gateway's SG).
 

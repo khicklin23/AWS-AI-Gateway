@@ -1,4 +1,4 @@
-# Secure AI Gateway detections (PROJECT_SPEC.md section 6.7).
+# Secure AI Gateway detections.
 # scripts/splunk_setup.py saves each block below as a saved search named "AIGW <id> - <title>".
 # Splunk Free has no scheduled alerting, so these run as dashboard panels / saved searches.
 
@@ -28,7 +28,7 @@ index=aigw sourcetype=aigw:decision
 
 # D7: Probing for restricted documents
 # denied_hits counts paragraphs that matched but were withheld by doc_access.json
-# (PROJECT_SPEC.md 13.2). Repeated hits from one user suggest fishing for other teams' data.
+#. Repeated hits from one user suggest fishing for other teams' data.
 index=aigw sourcetype=aigw:decision denied_hits>0
 | eval who=coalesce('identity.user_id', user, api_key_id, "-")
 | eval groups=mvjoin('identity.groups{}', ",")
@@ -51,7 +51,7 @@ index=aigw sourcetype=aigw:ava activity_name="Access Deny"
 | sort - denials
 
 # D5: DLP blocks and redactions by group (Verified Access path)
-# Which teams trigger which rules: the identity -> DLP link from PROJECT_SPEC.md 12.5.
+# Which teams trigger which rules: the identity -> DLP link.
 index=aigw sourcetype=aigw:decision entry=ava final_verdict!=allow
 | eval group=coalesce('identity.groups{}', "(no groups)")
 | mvexpand group

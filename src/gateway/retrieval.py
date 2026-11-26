@@ -1,4 +1,4 @@
-"""Keyword retrieval over a handful of markdown docs (PROJECT_SPEC.md sections 6.5, 13.2).
+"""Keyword retrieval over a handful of markdown docs.
 
 Deterministic: score = number of distinct query terms present in a paragraph;
 ties broken by document name, then paragraph index.

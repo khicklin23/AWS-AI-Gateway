@@ -1,4 +1,4 @@
-"""Entitlement-aware retrieval (PROJECT_SPEC.md 13.2, P16.1)."""
+"""Entitlement-aware retrieval."""
 
 import json
 from types import SimpleNamespace

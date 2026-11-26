@@ -1,4 +1,4 @@
-"""Find candidate matches for one rule in normalized text (PROJECT_SPEC.md section 5.1).
+"""Find candidate matches for one rule in normalized text.
 
 Returns spans in the *normalized* text; the engine maps them back to the original.
 """

@@ -1,4 +1,4 @@
-"""Lambda entry point: orchestration only (PROJECT_SPEC.md sections 2.1, 4 and 12).
+"""Lambda entry point: orchestration only.
 
 Two front doors, one pipeline:
 - API Gateway (API key) -> POST /v1/chat, for machine clients (entry "apikey").
@@ -231,7 +231,7 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, e
 
     with _Timer(ms, "dlp"):
         log["prompt_sha256"] = decision_log.sha256_hex(normalize(prompt).text)
-        # One placeholder map per request, shared by inbound and egress (PROJECT_SPEC.md 13.3).
+        # One placeholder map per request, shared by inbound and egress.
         # Placeholder-shaped text from users and docs is defanged first so it can't be restored.
         inbound = inspect(neutralize(prompt), "inbound", POLICY, groups=groups, tokens=TokenMap())
     log["inbound"] = decision_log.stage_summary(inbound)
@@ -241,7 +241,7 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, e
     with _Timer(ms, "retrieval"):
         snippets, denied_hits = state.retriever.retrieve(inbound.text, groups)
         snippets = [(doc, neutralize(text)) for doc, text in snippets]
-    # A count only, never doc names, and never in the response (PROJECT_SPEC.md 13.2).
+    # A count only, never doc names, and never in the response.
     log.update(sources=sources(snippets), denied_hits=denied_hits)
 
     with _Timer(ms, "dlp"):

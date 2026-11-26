@@ -1,4 +1,4 @@
-"""Verified Access identity header verification (PROJECT_SPEC.md P13.3)."""
+"""Verified Access identity header verification."""
 
 import base64
 import json

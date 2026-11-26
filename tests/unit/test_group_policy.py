@@ -1,4 +1,4 @@
-"""Per-group DLP overrides (PROJECT_SPEC.md 12.3)."""
+"""Per-group DLP overrides."""
 
 import copy
 import json

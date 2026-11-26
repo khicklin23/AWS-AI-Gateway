@@ -1,4 +1,4 @@
-"""Handler tests: every row of PROJECT_SPEC.md section 4.1, with stubbed Bedrock and docs."""
+"""Handler tests: every documented outcome, with stubbed Bedrock and docs."""
 
 import base64
 import json

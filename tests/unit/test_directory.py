@@ -1,4 +1,4 @@
-"""Group lookup from IAM Identity Center (PROJECT_SPEC.md 12.4)."""
+"""Group lookup from IAM Identity Center."""
 
 import json
 from types import SimpleNamespace

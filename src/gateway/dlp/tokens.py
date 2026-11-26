@@ -1,4 +1,4 @@
-"""Reversible tokenization (PROJECT_SPEC.md 13.3).
+"""Reversible tokenization.
 
 Redacted values become stable placeholders (<SSN_1>) so the model can still tell values
 apart without seeing them. The map lives only in memory for one request and is never

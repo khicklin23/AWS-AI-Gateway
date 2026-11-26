@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the 20-case evaluation against a deployed stage (PROJECT_SPEC.md section 8).
+"""Run the 20-case evaluation against a deployed stage.
 
   python tests/eval/run_eval.py --stage dev            # writes docs/eval-results.md
   python tests/eval/run_eval.py --stage dev --out /tmp/x.md

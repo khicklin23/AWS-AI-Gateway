@@ -1,4 +1,4 @@
-"""Group lookup in IAM Identity Center (PROJECT_SPEC.md 12.4).
+"""Group lookup in IAM Identity Center.
 
 With the Identity Center trust provider, the signed Verified Access header carries only
 the user (no groups). Groups are resolved here from the directory, keyed by the user ID
