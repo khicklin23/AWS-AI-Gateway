@@ -110,6 +110,8 @@ Network-level AI gateways (SASE/SSE products) inspect the prompt and the answer 
 - **S3 is network-reachable from the subnet:** the S3 gateway endpoint is a route-table entry, so any workload in the subnet can open TCP 443 to S3 (seen in P9.1). Access is still limited by the endpoint policy (docs bucket, read-only) and IAM. This is not a path to the model.
 - **Source IP is logged:** it is needed for detections but is personal data in some jurisdictions; log retention is 30 days.
 - **Splunk Free has no scheduled alerting:** detections are saved searches and dashboard panels.
+- **Cross-region inference profiles don't fit the locked-down endpoint:** Kimi K3 (only offered through `us.`/`global.` inference profiles) was denied by the `bedrock-runtime` VPC endpoint policy ("no VPC endpoint policy allows the bedrock:InvokeModel action") even with the exact profile ARN and region-wildcard model ARNs allowed. The likely cause is the `aws:PrincipalArn` condition for profile requests; it was not confirmed, and the policy was not loosened to find out. The gateway therefore uses an on-demand, single-region model (Qwen3).
+- **Verified Access logs carry raw emails** in the trust context. The Splunk forwarder hashes them before sending; CloudWatch keeps the originals for 30 days.
 
 ## Negative proofs
 
