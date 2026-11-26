@@ -109,8 +109,22 @@ def test_tampered_payload_rejected():
 
 
 def test_no_keys_configured_rejects_everything():
-    with pytest.raises(IdentityError, match="no pinned"):
+    with pytest.raises(IdentityError):
         check(make_token(), keys={})
+
+
+def test_no_keys_still_reports_the_kid_for_bootstrap():
+    # The first sign-in happens before any key is pinned; the kid must still be
+    # surfaced so `make access-keys` can pin it (it is public, never a secret).
+    with pytest.raises(IdentityError) as info:
+        check(make_token(kid="2d0b7e1c-aaaa-4bbb-8ccc-0123456789ab"), keys={})
+    assert info.value.unknown_kid == "2d0b7e1c-aaaa-4bbb-8ccc-0123456789ab"
+
+
+def test_no_keys_and_malformed_token_has_no_kid():
+    with pytest.raises(IdentityError) as info:
+        check("not-a-token", keys={})
+    assert info.value.unknown_kid is None
 
 
 def test_load_public_keys_rejects_wrong_curve():

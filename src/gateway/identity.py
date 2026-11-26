@@ -99,8 +99,6 @@ def verify(
 ) -> Identity:
     if not token:
         raise IdentityError("missing identity header")
-    if not keys:
-        raise IdentityError("no pinned Verified Access keys configured")
     parts = token.split(".")
     if len(parts) != 3:
         raise IdentityError("not a JWS compact token")
@@ -109,7 +107,7 @@ def verify(
     if header.get("alg") != "ES384":
         raise IdentityError("unexpected alg")
     kid = header.get("kid")
-    key = keys.get(kid)
+    key = keys.get(kid)  # with no pinned keys this is always None: fail closed, but report the kid
     if key is None:
         safe = kid if isinstance(kid, str) and _KID_RE.match(kid) else None
         raise IdentityError("unknown key ID (refresh pinned keys)", unknown_kid=safe)

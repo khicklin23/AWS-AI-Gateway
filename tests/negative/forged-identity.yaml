@@ -1,0 +1,130 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  TEMPORARY negative test for PROJECT_SPEC.md P14.5 (deploy, invoke, delete).
+  Outsider: own SG with allow-all egress; must not be able to open TCP 443 to the internal ALB.
+  Insider: placed in the Verified Access endpoint SG (the only SG the ALB admits), standing in
+  for a compromised workload; it can reach the ALB but every forged identity must get 403.
+  Probes return status codes and reason codes only. No real credentials are involved.
+
+Parameters:
+  SubnetId: { Type: "AWS::EC2::Subnet::Id" }
+  VpcId: { Type: "AWS::EC2::VPC::Id" }
+  AvaEndpointSecurityGroupId: { Type: "AWS::EC2::SecurityGroup::Id" }
+  AlbDns: { Type: String }
+  AppHost: { Type: String, Description: "Host header, e.g. demo.aigw.kadens-projects.com" }
+  PinnedKid: { Type: String, Description: "A key ID the gateway trusts (so the forged token reaches signature checks)" }
+  Signer: { Type: String, Description: "The Verified Access instance ARN the gateway expects" }
+
+Resources:
+  OutsiderSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: P14.5 outsider probe - allow-all egress, NOT admitted by the ALB SG
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - { IpProtocol: "-1", CidrIp: 0.0.0.0/0, Description: allow all egress }
+
+  ProbeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+
+  OutsiderLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: { LogGroupName: /aws/lambda/aigw-dev-probe-outsider, RetentionInDays: 1 }
+
+  InsiderLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: { LogGroupName: /aws/lambda/aigw-dev-probe-insider, RetentionInDays: 1 }
+
+  OutsiderProbe:
+    Type: AWS::Lambda::Function
+    DependsOn: OutsiderLogs
+    Properties:
+      FunctionName: aigw-dev-probe-outsider
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 30
+      Role: !GetAtt ProbeRole.Arn
+      VpcConfig: { SubnetIds: [!Ref SubnetId], SecurityGroupIds: [!Ref OutsiderSecurityGroup] }
+      Environment: { Variables: { ALB: !Ref AlbDns } }
+      Code:
+        ZipFile: |
+          import os, socket, time
+          def handler(event, context):
+              host = os.environ["ALB"]
+              r = {"resolved": sorted({a[4][0] for a in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)})}
+              t = time.time()
+              try:
+                  socket.create_connection((host, 443), timeout=5).close()
+                  r["tcp_443"] = "CONNECTED"
+              except Exception as e:
+                  r["tcp_443"] = "FAILED: " + type(e).__name__
+              r["ms"] = round((time.time() - t) * 1000)
+              return r
+
+  InsiderProbe:
+    Type: AWS::Lambda::Function
+    DependsOn: InsiderLogs
+    Properties:
+      FunctionName: aigw-dev-probe-insider
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 60
+      Role: !GetAtt ProbeRole.Arn
+      VpcConfig: { SubnetIds: [!Ref SubnetId], SecurityGroupIds: [!Ref AvaEndpointSecurityGroupId] }
+      Environment:
+        Variables: { ALB: !Ref AlbDns, HOST: !Ref AppHost, KID: !Ref PinnedKid, SIGNER: !Ref Signer }
+      Code:
+        ZipFile: |
+          import base64, json, os, ssl, time, urllib.request, urllib.error
+          def b64(d):
+              raw = d if isinstance(d, bytes) else json.dumps(d, separators=(",", ":")).encode()
+              return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+          def token(header, payload, sig):
+              return b64(header) + "." + b64(payload) + "." + b64(sig)
+          def handler(event, context):
+              now = int(time.time())
+              payload = {"user": {"user_id": "forged-user", "user_name": "mallory",
+                                  "email": {"address": "mallory@example.com", "verified": True}},
+                         "exp": now + 300, "iss": os.environ["SIGNER"]}
+              hdr = {"alg": "ES384", "typ": "JWT", "kid": os.environ["KID"], "signer": os.environ["SIGNER"]}
+              cases = {
+                  "no_header": None,
+                  "garbage_header": "not-a-jwt",
+                  "alg_none": token({**hdr, "alg": "none"}, payload, b""),
+                  "forged_es384_signature": token(hdr, payload, os.urandom(96)),
+                  "unknown_kid": token({**hdr, "kid": "00000000-0000-0000-0000-000000000000"}, payload, os.urandom(96)),
+              }
+              ctx = ssl.create_default_context()
+              ctx.check_hostname = False
+              ctx.verify_mode = ssl.CERT_NONE  # we connect by ALB name; the cert is for the app host
+              out = {}
+              for name, tok in cases.items():
+                  headers = {"Host": os.environ["HOST"], "Content-Type": "application/json"}
+                  if tok is not None:
+                      headers["x-amzn-ava-user-context"] = tok
+                  req = urllib.request.Request("https://" + os.environ["ALB"] + "/api/chat",
+                                               data=json.dumps({"prompt": "How many PTO days?"}).encode(),
+                                               headers=headers, method="POST")
+                  try:
+                      with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
+                          status, body = resp.status, resp.read()
+                  except urllib.error.HTTPError as e:
+                      status, body = e.code, e.read()
+                  except Exception as e:
+                      out[name] = {"error": type(e).__name__}
+                      continue
+                  try:
+                      reason = json.loads(body).get("reason_code")
+                  except Exception:
+                      reason = None
+                  out[name] = {"status": status, "reason_code": reason}
+              return out
