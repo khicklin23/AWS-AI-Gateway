@@ -22,6 +22,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -29,7 +30,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from gateway.identity import load_public_keys  # noqa: E402
+from gateway.identity import IdentityError, load_public_keys  # noqa: E402
 
 REGION = "us-east-2"
 AVA_PARAMS = ("AvaPublicKeys", "AvaSigner", "IdentityStoreId", "AvaGroupIds")
@@ -68,6 +69,22 @@ def fetch_key(kid: str) -> str:
     return pem
 
 
+def try_fetch_key(kid: str) -> str | None:
+    """Fetch and validate a key AWS publishes, or None if AWS doesn't publish it.
+
+    Logged kids are attacker-influenced (anyone reaching the ALB can send a token
+    with any kid), so an unpublished or invalid key is skipped, never pinned.
+    """
+    try:
+        return fetch_key(kid)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (403, 404):
+            return None
+        raise
+    except IdentityError:
+        return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--stage", default="dev")
@@ -97,7 +114,11 @@ def main() -> int:
     keys = json.loads(current.get("AvaPublicKeys") or "{}")
     wanted = (set(args.kid) | unknown_kids(logs, f"/aigw/{args.stage}/decisions")) - set(keys)
     for kid in sorted(wanted):
-        keys[kid] = fetch_key(kid)
+        pem = try_fetch_key(kid)
+        if pem is None:
+            print(f"skipped key {kid}: not published by AWS (forged or stale kid)")
+            continue
+        keys[kid] = pem
         print(f"pinned key {kid}")
 
     new = {

@@ -67,7 +67,10 @@ def load_public_keys(raw: str | None) -> dict[str, ec.EllipticCurvePublicKey]:
         raise IdentityError("AVA_PUBLIC_KEYS is not JSON") from exc
     keys = {}
     for kid, pem in pems.items():
-        key = serialization.load_pem_public_key(pem.encode())
+        try:
+            key = serialization.load_pem_public_key(pem.encode())
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise IdentityError(f"key {kid} is not a valid PEM public key") from exc
         if not isinstance(key, ec.EllipticCurvePublicKey) or key.curve.name != "secp384r1":
             raise IdentityError(f"key {kid} is not a P-384 public key")
         keys[kid] = key

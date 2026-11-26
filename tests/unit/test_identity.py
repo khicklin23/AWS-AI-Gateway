@@ -133,6 +133,13 @@ def test_load_public_keys_rejects_wrong_curve():
         load_public_keys(json.dumps({"k": pem(p256)}))
 
 
+def test_load_public_keys_rejects_malformed_pem():
+    with pytest.raises(IdentityError, match="not a valid PEM"):
+        load_public_keys(
+            json.dumps({"k": "-----BEGIN PUBLIC KEY-----\nxx\n-----END PUBLIC KEY-----\n"})
+        )
+
+
 def test_load_public_keys_empty():
     assert load_public_keys(None) == {}
     assert load_public_keys("  ") == {}
