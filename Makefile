@@ -10,7 +10,7 @@ ACCESS_STACK := aigw-$(STAGE)-access
 
 .PHONY: help hooks test lint validate build deploy-dev eval logs teardown-dev \
 	splunk-up splunk-down splunk-setup forward teardown-prod upload-docs ui \
-	identity-up access-up access-config access-keys access-down
+	identity-up access-up access-config access-keys access-down overview-pdf
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | cut -d: -f1
@@ -88,6 +88,10 @@ forward:
 GROUP ?= aigw-finance
 ui:
 	$(VENV)/python scripts/ui_dev.py --as $(GROUP)
+
+# Rebuild the project overview PDF from docs/overview/overview.html (headless Windows Chrome).
+overview-pdf:
+	scripts/render_overview.sh Secure-AI-Gateway-Final.pdf
 
 # ---------------------------------------------------------------- v2: Verified Access
 # Identity Center groups (free). DEMO_USER_ID = your Identity Center user ID;
