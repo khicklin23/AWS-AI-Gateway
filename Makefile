@@ -5,8 +5,8 @@ REGION  ?= us-east-2
 STACK   := aigw-$(STAGE)
 VENV    := .venv/bin
 AWS     := aws --profile $(PROFILE) --region $(REGION)
-DOMAIN  ?= kadens-projects.com
-SUBDOMAIN ?= aigw-demo
+DOMAIN  ?= aigw.kadens-projects.com
+SUBDOMAIN ?= demo
 ACCESS_STACK := aigw-$(STAGE)-access
 
 .PHONY: help hooks test lint validate build deploy-dev eval logs teardown-dev \
