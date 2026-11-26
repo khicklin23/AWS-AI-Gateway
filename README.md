@@ -109,7 +109,7 @@ Detections live in [splunk/detections.spl](splunk/detections.spl) and run as sav
 | D6 | Identity anomaly: new source IP, or several denials followed by an allow |
 | D7 | Repeated probing for restricted documents |
 
-<!-- Screenshots: add docs/images/dashboard-*.png (P8.7) -->
+![Splunk dashboard](docs/images/splunk-dashboard.png)
 
 ## Deploy it yourself
 
