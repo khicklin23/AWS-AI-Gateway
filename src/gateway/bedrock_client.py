@@ -3,6 +3,7 @@
 Every failure becomes UpstreamError, which the handler maps to 502 UPSTREAM_001.
 """
 
+import re
 from dataclasses import dataclass
 
 from botocore.config import Config
@@ -16,7 +17,22 @@ CLIENT_CONFIG = Config(
 
 
 class UpstreamError(Exception):
-    """Bedrock failed, timed out or returned something unusable."""
+    """Bedrock failed, timed out or returned something unusable.
+
+    str(error) is a short identifier safe to log: an AWS error code such as
+    AccessDeniedException, or an exception class name. Never an error message.
+    """
+
+
+_SAFE_CODE = re.compile(r"[A-Za-z][A-Za-z0-9.]{0,63}")
+
+
+def _error_id(exc: Exception) -> str:
+    if isinstance(exc, ClientError):
+        code = exc.response.get("Error", {}).get("Code")
+        if isinstance(code, str) and _SAFE_CODE.fullmatch(code):
+            return code
+    return type(exc).__name__
 
 
 @dataclass(frozen=True)
@@ -53,7 +69,7 @@ class BedrockClient:
         except (ClientError, BotoCoreError) as exc:
             # BotoCoreError covers ReadTimeoutError, ConnectTimeoutError and
             # EndpointConnectionError. Only the error class name leaves this function.
-            raise UpstreamError(type(exc).__name__) from exc
+            raise UpstreamError(_error_id(exc)) from exc
 
         try:
             blocks = resp["output"]["message"]["content"]

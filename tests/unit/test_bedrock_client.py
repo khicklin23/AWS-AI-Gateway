@@ -63,10 +63,27 @@ def test_reasoning_blocks_ignored():
     assert client(StubRuntime(resp)).converse("s", "u").text == "Answer."
 
 
-def test_client_error_maps_to_upstream():
-    err = ClientError({"Error": {"Code": "AccessDeniedException", "Message": "no"}}, "Converse")
-    with pytest.raises(UpstreamError):
+def test_client_error_maps_to_upstream_with_code_only():
+    err = ClientError(
+        {"Error": {"Code": "AccessDeniedException", "Message": "secret detail"}}, "Converse"
+    )
+    with pytest.raises(UpstreamError) as info:
         client(StubRuntime(error=err)).converse("s", "u")
+    assert str(info.value) == "AccessDeniedException"  # the code, never the message
+
+
+@pytest.mark.parametrize("code", ["", "Bad Code; with spaces", "X" * 65, None])
+def test_unexpected_error_code_falls_back_to_class_name(code):
+    err = ClientError({"Error": {"Code": code, "Message": "m"}}, "Converse")
+    with pytest.raises(UpstreamError) as info:
+        client(StubRuntime(error=err)).converse("s", "u")
+    assert str(info.value) == "ClientError"
+
+
+def test_timeout_reports_class_name():
+    with pytest.raises(UpstreamError) as info:
+        client(StubRuntime(error=ReadTimeoutError(endpoint_url="x"))).converse("s", "u")
+    assert str(info.value) == "ReadTimeoutError"
 
 
 def test_read_timeout_maps_to_upstream():

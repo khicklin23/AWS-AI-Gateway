@@ -36,6 +36,7 @@ FIELDS = (
     "sources",
     "denied_hits",
     "rehydrated",
+    "upstream_error",
 )
 
 

@@ -259,7 +259,8 @@ def _process(event: dict, get_state: Callable[[], State], log: dict, ms: dict, e
     try:
         with _Timer(ms, "model"):
             result = state.model.converse(state.system_prompt, egress.text)
-    except UpstreamError:
+    except UpstreamError as exc:
+        log["upstream_error"] = str(exc)  # code or class name only (see UpstreamError)
         return _blocked(log, 502, None, "UPSTREAM_001")
     log.update(input_tokens=result.input_tokens, output_tokens=result.output_tokens)
 

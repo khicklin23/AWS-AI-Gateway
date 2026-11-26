@@ -240,6 +240,14 @@ def test_upstream_error_fails_closed(capsys):
     assert status == 502
     assert body == {"request_id": "req-123", "verdict": "blocked", "reason_code": "UPSTREAM_001"}
     assert logs[0]["final_verdict"] == "blocked"
+    # The error class/code is logged for triage; it never reaches the client.
+    assert logs[0]["upstream_error"] == "ReadTimeoutError"
+    assert "upstream_error" not in body
+
+
+def test_success_logs_no_upstream_error(capsys):
+    _, _, logs, _ = call(event({"prompt": "How many PTO days?"}), capsys=capsys)
+    assert logs[0].get("upstream_error") is None
 
 
 # 500 fail closed ---------------------------------------------------------
