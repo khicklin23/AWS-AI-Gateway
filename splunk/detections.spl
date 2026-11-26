@@ -37,3 +37,39 @@ index=aigw sourcetype=aigw:decision denied_hits>0
 | stats count as requests, sum(denied_hits) as withheld, values(entry) as entry by _time, who, groups
 | where requests >= 3
 | sort - withheld
+
+# D4: Access denied at the Verified Access broker
+# Who was turned away before reaching the VPC, and why. Unauthenticated denials are
+# internet scanners and unsigned visitors; an authenticated denial means a signed-in
+# user failed the Cedar group policy and deserves a closer look.
+index=aigw sourcetype=aigw:ava activity_name="Access Deny"
+| eval who=coalesce('actor.user.name', "(unauthenticated)")
+| eval src=coalesce('src_endpoint.ip', 'device.ip', "-")
+| eval agent=coalesce('http_request.user_agent', "-"), path=coalesce('http_request.url.path', "/")
+| stats count AS denials, values(status_detail) AS reason, dc(path) AS paths, latest(agent) AS agent by who, src
+| eval priority=if(who="(unauthenticated)", "low", "HIGH: signed-in user denied")
+| sort - denials
+
+# D5: DLP blocks and redactions by group (Verified Access path)
+# Which teams trigger which rules: the identity -> DLP link from PROJECT_SPEC.md 12.5.
+index=aigw sourcetype=aigw:decision entry=ava final_verdict!=allow
+| eval group=coalesce('identity.groups{}', "(no groups)")
+| mvexpand group
+| eval rules=mvdedup(mvappend('inbound.rules{}', 'egress.rules{}', 'outbound.rules{}', reason_code))
+| mvexpand rules
+| where isnotnull(rules) AND rules!="null"
+| stats count by group, final_verdict, rules
+| sort - count
+
+# D6: Identity anomaly (new source IP, or a burst of denials followed by an allow)
+# Per signed-in user: how many source IPs they used, and whether any grant came from
+# an IP that had 5+ broker denials in the 30 minutes before it (possible session theft
+# or policy probing that eventually succeeded).
+index=aigw sourcetype=aigw:ava (activity_name="Access Grant" OR activity_name="Access Deny")
+| eval src=coalesce('device.ip', 'src_endpoint.ip')
+| sort 0 _time
+| streamstats time_window=30m count(eval(activity_name="Access Deny")) AS recent_denies by src
+| eval deny_then_allow=if(activity_name="Access Grant" AND recent_denies>=5, 1, 0)
+| where isnotnull('actor.user.name')
+| stats dc(src) AS source_ips, values(src) AS ips, max(deny_then_allow) AS deny_then_allow, count AS grants by actor.user.name
+| where source_ips > 1 OR deny_then_allow = 1

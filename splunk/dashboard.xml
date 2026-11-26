@@ -1,6 +1,6 @@
 <dashboard version="1.1" theme="dark">
   <label>Secure AI Gateway</label>
-  <description>Inline DLP decisions from /aigw/*/decisions: verdicts, identity, entitlements and tokenization (metadata only: no prompt, response or matched values).</description>
+  <description>Inline DLP decisions (/aigw/*/decisions) and Verified Access broker logs (/aigw/*/verified-access): verdicts, identity, entitlements, tokenization and access. Metadata only: no prompt, response or matched values; emails are hashed.</description>
   <fieldset submitButton="false">
     <input type="time" token="t">
       <label>Time range</label>
@@ -171,7 +171,7 @@
       <title>Values restored by group and type</title>
       <table>
         <search>
-          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ rehydrated.* =* | eval group=mvjoin('identity.groups{}', ", ") | stats sum(rehydrated.CARD) AS cards, sum(rehydrated.SSN) AS ssns by user, group | fillnull value=0 cards ssns]]></query>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ (rehydrated.CARD=* OR rehydrated.SSN=*) | eval who=coalesce('identity.user_id', user, "-"), group=mvjoin('identity.groups{}', ", ") | fillnull value=0 rehydrated.CARD rehydrated.SSN | stats sum(rehydrated.CARD) AS cards, sum(rehydrated.SSN) AS ssns by who, group]]></query>
           <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
         </search>
       </table>
@@ -183,6 +183,47 @@
       <table>
         <search>
           <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ denied_hits>0 | eval who=coalesce('identity.user_id', user, api_key_id, "-"), groups=mvjoin('identity.groups{}', ",") | fillnull value="-" groups | bin _time span=1h | stats count AS requests, sum(denied_hits) AS withheld, values(entry) AS entry by _time, who, groups | where requests >= 3 | sort - withheld]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+      </table>
+    </panel>
+  </row>  <row>
+    <panel>
+      <title>Access at the broker: granted vs denied (Verified Access)</title>
+      <chart>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:ava host=aigw-$stage$ (activity_name="Access Grant" OR activity_name="Access Deny") | eval outcome=if(activity_name="Access Grant", "granted", if(isnull('actor.user.name'), "denied (unauthenticated)", "denied (signed in)")) | timechart count by outcome]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>D6: Identity anomaly (new IP, or denials then an allow)</title>
+      <table>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:ava host=aigw-$stage$ (activity_name="Access Grant" OR activity_name="Access Deny") | eval src=coalesce('device.ip', 'src_endpoint.ip') | sort 0 _time | streamstats time_window=30m count(eval(activity_name="Access Deny")) AS recent_denies by src | eval deny_then_allow=if(activity_name="Access Grant" AND recent_denies>=5, 1, 0) | where isnotnull('actor.user.name') | stats dc(src) AS source_ips, values(src) AS ips, max(deny_then_allow) AS deny_then_allow, count AS grants by actor.user.name | where source_ips > 1 OR deny_then_allow = 1]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>D4: Denied at the broker (top sources; never reached the VPC)</title>
+      <table>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:ava host=aigw-$stage$ activity_name="Access Deny" | eval who=coalesce('actor.user.name', "(unauthenticated)"), src=coalesce('src_endpoint.ip', 'device.ip', "-"), path=coalesce('http_request.url.path', "/") | stats count AS denials, dc(path) AS paths, values(status_detail) AS reason by who, src | eval priority=if(who="(unauthenticated)", "low", "HIGH") | sort - denials | head 15]]></query>
+          <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
+        </search>
+      </table>
+    </panel>
+    <panel>
+      <title>D5: DLP blocks and redactions by group</title>
+      <table>
+        <search>
+          <query><![CDATA[index=aigw sourcetype=aigw:decision stage=$stage$ entry=ava final_verdict!=allow | eval group=coalesce('identity.groups{}', "(no groups)") | mvexpand group | eval rules=mvdedup(mvappend('inbound.rules{}', 'egress.rules{}', 'outbound.rules{}', reason_code)) | mvexpand rules | where isnotnull(rules) AND rules!="null" | stats count by group, final_verdict, rules | sort - count]]></query>
           <earliest>$t.earliest$</earliest><latest>$t.latest$</latest>
         </search>
       </table>

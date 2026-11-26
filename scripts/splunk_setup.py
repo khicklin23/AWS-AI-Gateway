@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Configure local Splunk for the gateway (PROJECT_SPEC.md P8.3, P8.5, P8.6). Idempotent.
 
-Creates index `aigw`, sourcetype `aigw:decision` (KV_MODE=json), an HEC token
-limited to that index, the D1-D3 saved searches from splunk/detections.spl, and the
+Creates index `aigw`, sourcetypes `aigw:decision` and `aigw:ava` (KV_MODE=json), an HEC token
+limited to that index, the D1-D7 saved searches from splunk/detections.spl, and the
 dashboard from splunk/dashboard.xml. The HEC token is written to splunk/.env.
 
   python scripts/splunk_setup.py
@@ -24,6 +24,7 @@ SPLUNK_DIR = ROOT / "splunk"
 ENV_FILE = SPLUNK_DIR / ".env"
 MGMT = "https://127.0.0.1:8089"
 INDEX, SOURCETYPE, HEC_NAME, VIEW = "aigw", "aigw:decision", "aigw-forwarder", "aigw_overview"
+AVA_SOURCETYPE = "aigw:ava"  # Verified Access access logs (OCSF), emails hashed by the forwarder
 
 # Local Splunk uses a self-signed certificate; only ever talk to 127.0.0.1.
 _CTX = ssl.create_default_context()
@@ -118,14 +119,15 @@ def main() -> int:
     # Match the CloudWatch retention (30 days) and cap disk use on the laptop.
     index_settings = {"frozenTimePeriodInSecs": str(30 * 86400), "maxTotalDataSizeMB": "2048"}
     print("index:", splunk.upsert("/services/data/indexes", INDEX, index_settings))
-    print(
-        "sourcetype:",
-        splunk.upsert(
-            "/servicesNS/nobody/search/configs/conf-props",
-            SOURCETYPE,
-            {"KV_MODE": "json", "SHOULD_LINEMERGE": "false", "category": "Custom"},
-        ),
-    )
+    for sourcetype in (SOURCETYPE, AVA_SOURCETYPE):
+        print(
+            f"sourcetype {sourcetype}:",
+            splunk.upsert(
+                "/servicesNS/nobody/search/configs/conf-props",
+                sourcetype,
+                {"KV_MODE": "json", "SHOULD_LINEMERGE": "false", "category": "Custom"},
+            ),
+        )
 
     # Enable HEC globally, then a token that can only write to the aigw index.
     status, body = splunk.request(
