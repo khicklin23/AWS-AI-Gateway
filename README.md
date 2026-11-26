@@ -1,6 +1,6 @@
 # Secure AI Gateway
 
-Inline, deterministic DLP for generative AI on AWS: every prompt and every model response passes through policy code we control (allow / redact / block), with Kimi K3 on Amazon Bedrock behind a private VPC and decisions logged to Splunk.
+Inline, deterministic DLP for generative AI on AWS: every prompt and every model response passes through policy code we control (allow / redact / block), with Qwen3 on Amazon Bedrock behind a private VPC and decisions logged to Splunk.
 
 Beyond prompt/answer DLP, it adds two controls a network-level AI gateway can't provide:
 

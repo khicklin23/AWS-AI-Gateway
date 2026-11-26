@@ -222,7 +222,7 @@
     <div><b>0</b><span>internet routes from the VPC</span></div>
     <div><b>3</b><span>inspection points: prompt, context, answer</span></div>
     <div><b>13</b><span>deterministic DLP rules</span></div>
-    <div><b>Kimi K3</b><span>open-weight model on Amazon Bedrock</span></div>
+    <div><b>Qwen3</b><span>open-weight model on Amazon Bedrock</span></div>
   </div>
 
   <section class="pa">
@@ -377,7 +377,7 @@
   <circle cx="630" cy="168" r="9" fill="#f5f0ff"/><text x="630" y="171.5" text-anchor="middle" class="num" fill="#7c3aed">6</text>
   <text x="624" y="192" class="t" style="font-size:10.5px">Amazon</text>
   <text x="624" y="205" class="t" style="font-size:10.5px">Bedrock</text>
-  <text x="624" y="222" style="font-size:9.5px;font-weight:700;fill:#5b21b6">Kimi K3</text>
+  <text x="624" y="222" style="font-size:9.5px;font-weight:700;fill:#5b21b6">Qwen3</text>
   <text x="624" y="236" class="s">reached privately</text>
 
   <!-- bottom row: CloudWatch + S3 -->
@@ -420,7 +420,7 @@
       <div><b>Private links to AWS</b><span>The model, documents and user directory are reached without leaving AWS.</span></div>
       <div><b>Tight firewalls</b><span>Each step only accepts traffic from the step before it.</span></div>
       <div><b>Verified identity</b><span>The gateway checks the broker's signature, so a fake user is turned away.</span></div>
-      <div><b>One model, one caller</b><span>Only the gateway is allowed to call Kimi K3.</span></div>
+      <div><b>One model, one caller</b><span>Only the gateway is allowed to call Qwen3.</span></div>
     </div>
   </section>
 
@@ -450,7 +450,7 @@
       <div class="step scan"><div class="n">02</div><h4>Inbound scan</h4><p>The prompt: injection, secrets, PII</p><div class="where">Prompt</div></div>
       <div class="step"><div class="n">03</div><h4>Entitled retrieval</h4><p>Only docs the user's groups may read</p><div class="where">Access</div></div>
       <div class="step scan"><div class="n">04</div><h4>Egress scan</h4><p>Prompt + documents. Poisoned docs block</p><div class="where">Context</div></div>
-      <div class="step model"><div class="n">05</div><h4>Model call</h4><p>Kimi K3 sees placeholders, never values</p><div class="where">Bedrock</div></div>
+      <div class="step model"><div class="n">05</div><h4>Model call</h4><p>Qwen3 sees placeholders, never values</p><div class="where">Bedrock</div></div>
       <div class="step scan"><div class="n">06</div><h4>Outbound scan</h4><p>The answer: PII, secrets, canary leak</p><div class="where">Answer</div></div>
       <div class="step"><div class="n">07</div><h4>Restore</h4><p>Real values back for approved groups</p><div class="where">Per group</div></div>
       <div class="step"><div class="n">08</div><h4>Log</h4><p>Rule IDs, counts and hashes. No text</p><div class="where">SIEM</div></div>
@@ -493,7 +493,7 @@
     <div class="flow3">
       <div class="box"><div class="eyebrow">Finance user asks</div><div class="txt">Refund card <span class="hl raw">4111 1111 1111 1111</span> for the duplicate charge.</div></div>
       <div class="arrow">→</div>
-      <div class="box model"><div class="eyebrow" style="color:var(--violet)">Kimi K3 sees</div><div class="txt">Refund card <span class="hl tok">&lt;CARD_1&gt;</span> for the duplicate charge.</div></div>
+      <div class="box model"><div class="eyebrow" style="color:var(--violet)">Qwen3 sees</div><div class="txt">Refund card <span class="hl tok">&lt;CARD_1&gt;</span> for the duplicate charge.</div></div>
       <div class="arrow">→</div>
       <div class="box"><div class="eyebrow">Finance user reads</div><div class="txt">Refund issued to <span class="hl back">4111 1111 1111 1111</span>. <span class="pill p-restore">Restored</span></div></div>
     </div>
@@ -689,7 +689,7 @@
         <ul class="clean">
           <li><b>Access:</b> Verified Access, Identity Center</li>
           <li><b>Compute:</b> Lambda, internal ALB, API Gateway</li>
-          <li><b>AI:</b> Amazon Bedrock, Kimi K3</li>
+          <li><b>AI:</b> Amazon Bedrock, Qwen3</li>
           <li><b>Data + logs:</b> S3, CloudWatch, Splunk</li>
           <li><b>IaC:</b> AWS SAM, three stacks</li>
         </ul>

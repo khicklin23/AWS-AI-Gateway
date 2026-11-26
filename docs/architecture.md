@@ -16,7 +16,7 @@ flowchart TB
         lambda -- "443 (SG to SG)" --> brep
     end
     s3ep --> s3["4 · S3 docs bucket<br/>private · SSE-S3 · TLS-only"]
-    brep --> bedrock["5 · Bedrock: Kimi K3 (US inference profile)<br/>Converse · no Guardrails"]
+    brep --> bedrock["5 · Bedrock: Qwen3 Next 80B A3B<br/>Converse · no Guardrails"]
     lambda -. "Lambda service logging" .-> cw["6 · CloudWatch Logs<br/>/aigw/&lt;stage&gt;/decisions"]
     cw -. "forwarder (read-only, SSO)" .-> splunk["7 · Splunk (local Docker)<br/>D1 · D2 · D3 · dashboard"]
 ```
