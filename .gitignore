@@ -19,3 +19,7 @@ splunk/.env
 splunk/data/
 .eval-checkpoint*
 .forwarder-checkpoint*
+
+# Combined portfolio PDF and its title-page source (printed, not published)
+Kaden-Hicklin-Portfolio.pdf
+portfolio/
