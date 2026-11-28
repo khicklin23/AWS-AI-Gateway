@@ -86,7 +86,7 @@ The engine in `src/gateway/dlp/` is pure and deterministic: no ML, randomness, c
 ## Proof
 
 - **Eval:** 21/21 live against dev ([docs/eval-results.md](docs/eval-results.md)): 10 everyday questions answered, 5 fake PII/key cases masked or blocked, and 6 attacks blocked (direct, homoglyph-evasive and planted in a document).
-- **Unit tests:** 450+, covering every rule, validator, group combination, identity failure mode and log-hygiene check.
+- **Unit tests:** 456, covering every rule, validator, group combination, identity failure mode and log-hygiene check.
 - **Negative proofs** (details in [docs/architecture.md](docs/architecture.md#negative-proofs)):
   - **No bypass:** a probe Lambda in the same subnets can't reach the model or the internet. The gateway role is denied every model except the approved one.
   - **Fail closed:** an invalid model ID returns 502 and logs `upstream_error: ValidationException`.
@@ -144,6 +144,21 @@ make teardown-dev                          # everything else
 ```
 
 All infrastructure is code: `template.yaml` (main stack, SAM) and `infra/identity.yaml`, `infra/access.yaml` (CloudFormation).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/gateway/handler.py` | Lambda entry for both front doors; runs the pipeline |
+| `src/gateway/dlp/` | Deterministic DLP engine: normalization, detectors, validators, policy, tokenization |
+| `src/gateway/policy/` | `policy.json` (rules and group overrides), `doc_access.json` (document entitlements) |
+| `src/gateway/identity.py`, `directory.py` | Verified Access JWT verification; Identity Center group lookup |
+| `src/gateway/static/` | Chat UI served on the ALB path |
+| `template.yaml`, `infra/` | Main stack (SAM); identity and access stacks (CloudFormation) |
+| `splunk/` | Docker Compose, detections, dashboard |
+| `scripts/` | Splunk setup and forwarder, Verified Access key pinning, chat CLI, secret scan |
+| `tests/` | Unit, integration, negative-proof and eval suites |
+| `docs/` | Threat model, eval results, sample company docs |
 
 ## Known limitations
 
